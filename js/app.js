@@ -217,15 +217,15 @@ function esc(str) {
 
 /* ---------- CSV Import / Export ---------- */
 
-const CSV_HEADERS = ['date', 'amount', 'entryType', 'person', 'loanStatus'];
+const CSV_HEADERS = ['date', 'amount', 'entryType', 'person', 'loanStatus', 'category', 'description'];
 
 function downloadCSVTemplate() {
   const rows = [
     CSV_HEADERS.join(','),
-    '2025-10-15,5000,Income,,',
-    '2025-10-16,200,Expense,,',
-    '2025-10-17,3000,Loan Given,Rahul,Pending',
-    '2025-10-18,1500,EMI,,',
+    '2025-10-15,5000,Income,,,Salary,Monthly salary',
+    '2025-10-16,200,Expense,,,Groceries,Weekly groceries',
+    '2025-10-17,3000,Loan Given,Rahul,Pending,,',
+    '2025-10-18,1500,EMI,,,EMI,Home loan EMI',
   ];
   downloadCSV(rows.join('\n'), 'finance_tracker_template.csv');
 }
@@ -241,6 +241,8 @@ function exportTransactionsCSV() {
       t.entryType,
       csvEscape(t.person || ''),
       t.loanStatus || '',
+      csvEscape(t.category || ''),
+      csvEscape(t.description || ''),
     ].join(','));
   });
   downloadCSV(rows.join('\n'), 'finance_tracker_export.csv');
@@ -273,6 +275,8 @@ function parseCSV(text) {
   const typeIdx = header.indexOf('entrytype');
   const personIdx = header.indexOf('person');
   const statusIdx = header.indexOf('loanstatus');
+  const catIdx = header.indexOf('category');
+  const descIdx = header.indexOf('description');
 
   if (dateIdx === -1 || amtIdx === -1 || typeIdx === -1) {
     return { error: 'CSV must have columns: date, amount, entryType. Found: ' + header.join(', ') };
@@ -288,6 +292,8 @@ function parseCSV(text) {
     const entryType = (cols[typeIdx] || '').trim();
     const person = personIdx !== -1 ? (cols[personIdx] || '').trim() : '';
     const loanStatus = statusIdx !== -1 ? (cols[statusIdx] || '').trim() : '';
+    const category = catIdx !== -1 ? (cols[catIdx] || '').trim() : '';
+    const description = descIdx !== -1 ? (cols[descIdx] || '').trim() : '';
 
     if (!date || !date.match(/^\d{4}-\d{2}-\d{2}$/)) {
       errors.push(`Row ${i + 1}: Invalid date "${date}". Use YYYY-MM-DD format.`);
@@ -302,7 +308,7 @@ function parseCSV(text) {
       continue;
     }
 
-    transactions.push({ date, amount, entryType, person, loanStatus: loanStatus || '' });
+    transactions.push({ date, amount, entryType, person, loanStatus: loanStatus || '', category, description });
   }
 
   return { transactions, errors };

@@ -518,7 +518,7 @@ tbody tr:hover { background: #1a1a2e; }
 }
 .search-row {
   display: grid;
-  grid-template-columns: 2fr 2fr 1.5fr 1fr auto;
+  grid-template-columns: 2fr 2fr 1.5fr 1fr 1fr auto;
   gap: 16px;
   align-items: end;
 }
@@ -650,4 +650,116 @@ td input[type="checkbox"] { cursor: pointer; transform: scale(1.15); }
   .bulk-actions { flex-wrap: wrap; }
   .analytics-bar-label { min-width: 70px; font-size: .78rem; }
   .trend-month { min-width: 55px; }
+  .analytics-charts-row { flex-direction: column; }
+  .chart-box { min-width: auto; }
+  .budget-set-grid { grid-template-columns: 1fr; }
+}
+
+/* ===== Chart.js Analytics ===== */
+.analytics-charts-row {
+  display: flex;
+  gap: 24px;
+  margin: 20px 0;
+  flex-wrap: wrap;
+}
+.chart-box {
+  flex: 1;
+  min-width: 320px;
+  background: #161625;
+  padding: 20px;
+  border-radius: 12px;
+  border: 1px solid #2a2a3d;
+  position: relative;
+  height: 380px;
+}
+.chart-box canvas {
+  max-height: 320px;
+}
+
+/* ===== Budget Tracking ===== */
+.budget-month-selector {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.budget-cat-row {
+  padding: 12px 0;
+  border-bottom: 1px solid #222238;
+}
+.budget-cat-row:last-child { border-bottom: none; }
+.budget-cat-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+  flex-wrap: wrap;
+}
+.budget-cat-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.budget-cat-name {
+  font-size: .9rem;
+  color: #e0e0e0;
+  font-weight: 500;
+  min-width: 120px;
+}
+.budget-cat-amounts {
+  font-size: .85rem;
+  color: #8888a8;
+  margin-left: auto;
+}
+.budget-over-badge {
+  font-size: .75rem;
+  color: #f87171;
+  background: #3a1a2a;
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-weight: 600;
+}
+.budget-progress-track {
+  height: 8px;
+  background: #222238;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.budget-progress-fill {
+  height: 100%;
+  border-radius: 4px;
+  transition: width .4s ease;
+}
+.budget-set-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 20px;
+}
+.budget-set-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.budget-set-row label {
+  font-size: .85rem;
+  color: #c0c0d0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ===== Category Badge in Table ===== */
+.cat-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: .82rem;
+}
+.cat-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
 }

@@ -6,6 +6,7 @@
   <title>All Transactions — Finance Tracker</title>
   <link rel="stylesheet" href="css/style.css">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
 </head>
 <body>
   <header class="navbar" id="navbar"></header>
@@ -20,6 +21,7 @@
         <button class="btn btn-outline" onclick="backupAppData()" title="Backup all app data as JSON">💾 Backup</button>
         <button class="btn btn-outline" onclick="restoreAppData()" title="Restore app data from backup">♻️ Restore</button>
         <button class="btn btn-outline" onclick="openAnalyticsModal()" title="View spending analytics">📊 Analytics</button>
+        <button class="btn btn-outline" onclick="openBudgetModal()" title="Set and track monthly budgets">📋 Budget</button>
         <button class="btn btn-outline" onclick="openTrackerModal()" title="Search transactions by person name">🔍 Track Person</button>
         <button class="btn btn-outline" onclick="openFilterModal()" title="Filter transactions above a certain amount">💰 Filter Amount</button>
         <button class="btn btn-danger" onclick="deleteAllTxns()" title="Delete all transactions">🗑️ Delete All</button>
@@ -61,6 +63,12 @@
             <option value="Loan Taken">Loan Taken</option>
             <option value="Loan Repaid">Loan Repaid</option>
             <option value="Loan Received Back">Loan Received Back</option>
+          </select>
+        </div>
+        <div class="search-group">
+          <label>🏷️ Category</label>
+          <select id="category-filter" onchange="applyFilters()">
+            <option value="">All Categories</option>
           </select>
         </div>
         <div class="search-group" style="justify-content:flex-end;">
@@ -123,8 +131,9 @@
         </div>
         <div class="form-group">
           <label for="txn-category">Category <span style="color:#6a6a88;font-size:.8rem;font-weight:normal;">(optional)</span></label>
-          <input type="text" id="txn-category" placeholder="e.g., Groceries, Rent, Salary" list="category-suggestions">
-          <datalist id="category-suggestions"></datalist>
+          <select id="txn-category" style="width:100%;padding:10px 14px;background:#161625;border:1px solid #2e2e4a;border-radius:10px;color:#e0e0e0;font-size:.95rem;">
+            <option value="">Select category...</option>
+          </select>
         </div>
         <div class="form-group">
           <label for="txn-description">Description <span style="color:#6a6a88;font-size:.8rem;font-weight:normal;">(optional)</span></label>
@@ -350,24 +359,52 @@
 
   <!-- Analytics Modal -->
   <div class="modal-overlay" id="analytics-modal">
-    <div class="modal modal-wide">
+    <div class="modal modal-wide" style="width:820px;">
       <h3>📊 Spending Analytics</h3>
       <div class="summary-grid" id="analytics-summary"></div>
-      <div style="margin:20px 0;">
-        <h4 style="color:#fff;margin-bottom:12px;">Expense Categories</h4>
-        <div id="analytics-categories" style="background:#161625;padding:16px;border-radius:8px;border:1px solid #2a2a3d;"></div>
+
+      <div class="analytics-charts-row">
+        <div class="chart-box">
+          <h4 style="color:#fff;margin-bottom:12px;">Expense by Category</h4>
+          <canvas id="chart-categories" width="350" height="350"></canvas>
+        </div>
+        <div class="chart-box">
+          <h4 style="color:#fff;margin-bottom:12px;">Monthly Income vs Expense</h4>
+          <canvas id="chart-trend" width="400" height="350"></canvas>
+        </div>
       </div>
-      <div style="margin:20px 0;">
-        <h4 style="color:#fff;margin-bottom:12px;">Monthly Trend (Last 6 Months)</h4>
-        <div id="analytics-trend" style="background:#161625;padding:16px;border-radius:8px;border:1px solid #2a2a3d;"></div>
-      </div>
+
       <div style="margin:20px 0;">
         <h4 style="color:#fff;margin-bottom:12px;">Insights</h4>
         <div id="analytics-insights"></div>
       </div>
+
       <div class="form-actions">
         <button type="button" class="btn btn-outline" onclick="closeAnalyticsModal()">Close</button>
         <button type="button" class="btn btn-primary" onclick="exportAnalytics()">📤 Export Report</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Budget Modal -->
+  <div class="modal-overlay" id="budget-modal">
+    <div class="modal modal-wide" style="width:720px;">
+      <h3>📋 Budget Tracking</h3>
+      <div class="budget-month-selector">
+        <label style="color:#8888a8;font-size:.85rem;font-weight:600;">Select Month:</label>
+        <select id="budget-month-select" onchange="renderBudgetForMonth()" style="padding:8px 12px;border:1px solid #3a3a5a;border-radius:8px;background:#1a1a2e;color:#e0e0e0;font-size:.88rem;"></select>
+      </div>
+      <div class="summary-grid" id="budget-summary" style="grid-template-columns:repeat(3,1fr);"></div>
+      <div id="budget-categories-list"></div>
+      <div style="margin-top:20px;">
+        <h4 style="color:#fff;margin-bottom:12px;">Set Category Budgets</h4>
+        <div class="budget-set-grid" id="budget-set-grid"></div>
+        <div class="form-actions" style="margin-top:16px;">
+          <button type="button" class="btn btn-primary" onclick="saveBudgets()">💾 Save Budgets</button>
+        </div>
+      </div>
+      <div class="form-actions">
+        <button type="button" class="btn btn-outline" onclick="closeBudgetModal()">Close</button>
       </div>
     </div>
   </div>
@@ -1447,6 +1484,7 @@
       const amtMin = parseFloat(document.getElementById('amount-min').value);
       const amtMax = parseFloat(document.getElementById('amount-max').value);
       const typeFilter = document.getElementById('entry-type-filter').value;
+      const catFilter = document.getElementById('category-filter').value;
 
       filteredTxns = getAllTransactions().filter(t => {
         const text = [t.person||'', t.category||'', t.description||'', t.entryType].join(' ').toLowerCase();
@@ -1457,6 +1495,7 @@
         if (!isNaN(amtMin) && amt < amtMin) return false;
         if (!isNaN(amtMax) && amt > amtMax) return false;
         if (typeFilter && t.entryType !== typeFilter) return false;
+        if (catFilter && (t.category || '') !== catFilter) return false;
         return true;
       });
       applySorting();
@@ -1470,6 +1509,7 @@
       document.getElementById('amount-min').value = '';
       document.getElementById('amount-max').value = '';
       document.getElementById('entry-type-filter').value = '';
+      document.getElementById('category-filter').value = '';
       applyFilters();
     }
 
@@ -1567,6 +1607,10 @@
       empty.style.display = 'none';
       body.innerHTML = filteredTxns.map(t => {
         const sel = selectedIds.has(t.id);
+        const catColor = CATEGORY_COLORS[t.category] || '#6b7280';
+        const catDisplay = t.category
+          ? '<span class="cat-badge"><span class="cat-dot" style="background:' + catColor + ';"></span>' + esc(t.category) + '</span>'
+          : '—';
         return `<tr${sel ? ' style="background:#1e1e35;"' : ''}>
           <td><input type="checkbox" class="txn-checkbox" data-id="${t.id}" ${sel ? 'checked' : ''} onchange="toggleSelect(${t.id})"></td>
           <td>${t.id}</td>
@@ -1574,7 +1618,7 @@
           <td>${formatCurrency(t.amount)}</td>
           <td><span class="badge ${badgeClass(t.entryType)}">${esc(t.entryType)}</span></td>
           <td>${esc(t.person || '—')}</td>
-          <td>${esc(t.category || '—')}</td>
+          <td>${catDisplay}</td>
           <td>${esc(deriveMonth(t.date))}</td>
           <td>${t.loanStatus ? '<span class="badge ' + loanStatusBadge(t.loanStatus) + '">' + esc(t.loanStatus) + '</span>' : '—'}</td>
           <td>
@@ -1587,10 +1631,11 @@
     /* -- Backup & Restore -- */
     function backupAppData() {
       const data = {
-        version: '2.0',
+        version: '3.0',
         timestamp: new Date().toISOString(),
         transactions: getAllTransactions(),
-        rawImport: getRawImportData()
+        rawImport: getRawImportData(),
+        budgets: getAllBudgets()
       };
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
       const link = document.createElement('a');
@@ -1617,6 +1662,7 @@
             if (!confirm('Replace all data with ' + data.transactions.length + ' transactions from backup (' + (data.timestamp || 'unknown date') + ')?')) return;
             saveAllTransactions(data.transactions);
             if (data.rawImport) saveRawImportData(data.rawImport.headers, data.rawImport.rows);
+            if (data.budgets) saveBudgetsData(data.budgets);
             applyFilters();
             alert('Restored ' + data.transactions.length + ' transactions!');
           } catch(e) { alert('Error: ' + e.message); }
@@ -1627,20 +1673,23 @@
     }
 
     /* -- Analytics Modal -- */
+    let categoryChart = null;
+    let trendChart = null;
+
     function openAnalyticsModal() {
       document.getElementById('analytics-modal').classList.add('open');
       generateAnalytics();
     }
     function closeAnalyticsModal() {
       document.getElementById('analytics-modal').classList.remove('open');
+      if (categoryChart) { categoryChart.destroy(); categoryChart = null; }
+      if (trendChart) { trendChart.destroy(); trendChart = null; }
     }
 
     function generateAnalytics() {
       const txns = getAllTransactions();
       if (!txns.length) {
         document.getElementById('analytics-summary').innerHTML = '<p style="color:#8888a8;">No transactions to analyze.</p>';
-        document.getElementById('analytics-categories').innerHTML = '';
-        document.getElementById('analytics-trend').innerHTML = '';
         document.getElementById('analytics-insights').innerHTML = '';
         return;
       }
@@ -1658,38 +1707,104 @@
         '<div class="summary-card"><div class="label">Net Savings</div><div class="value ' + (totalIncome - totalExpense >= 0 ? 'green' : 'red') + '">' + formatCurrency(totalIncome - totalExpense) + '</div></div>' +
         '<div class="summary-card"><div class="label">Avg Monthly Expense</div><div class="value purple">' + formatCurrency(avgMonthlyExp) + '</div></div>';
 
-      // Categories
+      // Category Pie Chart
       const catMap = {};
       expenses.forEach(t => {
-        const cat = t.category || t.entryType;
+        const cat = t.category || 'Uncategorized';
         catMap[cat] = (catMap[cat] || 0) + parseFloat(t.amount);
       });
-      const sortedCats = Object.entries(catMap).sort(([,a],[,b]) => b - a).slice(0, 8);
-      const maxCat = sortedCats[0] ? sortedCats[0][1] : 1;
-      document.getElementById('analytics-categories').innerHTML = sortedCats.map(([cat, amt]) =>
-        '<div class="analytics-bar-row">' +
-          '<span class="analytics-bar-label">' + esc(cat) + '</span>' +
-          '<div class="analytics-bar-track"><div class="analytics-bar-fill" style="width:' + Math.round(amt/maxCat*100) + '%;"></div></div>' +
-          '<span class="analytics-bar-value">' + formatCurrency(amt) + '</span>' +
-        '</div>'
-      ).join('');
+      const sortedCats = Object.entries(catMap).sort(([,a],[,b]) => b - a).slice(0, 10);
+      const catLabels = sortedCats.map(([c]) => c);
+      const catData = sortedCats.map(([,v]) => v);
+      const catColors = catLabels.map(c => CATEGORY_COLORS[c] || '#7c5cfc');
 
-      // Monthly trend
+      if (categoryChart) categoryChart.destroy();
+      const catCtx = document.getElementById('chart-categories').getContext('2d');
+      categoryChart = new Chart(catCtx, {
+        type: 'doughnut',
+        data: {
+          labels: catLabels,
+          datasets: [{
+            data: catData,
+            backgroundColor: catColors,
+            borderColor: '#1e1e30',
+            borderWidth: 2
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: {
+              position: 'bottom',
+              labels: { color: '#c0c0d0', padding: 12, font: { size: 11 } }
+            },
+            tooltip: {
+              callbacks: {
+                label: function(ctx) {
+                  const total = ctx.dataset.data.reduce((a,b) => a+b, 0);
+                  const pct = Math.round(ctx.raw / total * 100);
+                  return ctx.label + ': ' + formatCurrency(ctx.raw) + ' (' + pct + '%)';
+                }
+              }
+            }
+          }
+        }
+      });
+
+      // Monthly Trend Bar Chart
       const trendMonths = months.slice(0, 6).reverse();
       const trendData = trendMonths.map(m => {
         const s = getMonthSummary(m);
         return { month: m, income: s.income, expense: s.expense + s.emi };
       });
-      const trendMax = Math.max(...trendData.map(d => Math.max(d.income, d.expense)), 1);
-      document.getElementById('analytics-trend').innerHTML = trendData.map(d =>
-        '<div class="trend-row">' +
-          '<span class="trend-month">' + esc(d.month) + '</span>' +
-          '<div class="trend-bars">' +
-            '<div class="trend-bar green-bar" style="width:' + Math.round(d.income/trendMax*100) + '%" title="Income: ' + formatCurrency(d.income) + '"></div>' +
-            '<div class="trend-bar red-bar" style="width:' + Math.round(d.expense/trendMax*100) + '%" title="Expense: ' + formatCurrency(d.expense) + '"></div>' +
-          '</div>' +
-        '</div>'
-      ).join('') + '<div style="margin-top:8px;font-size:.75rem;color:#6a6a88;"><span style="color:#4ade80;">■</span> Income &nbsp; <span style="color:#f87171;">■</span> Expense</div>';
+
+      if (trendChart) trendChart.destroy();
+      const trendCtx = document.getElementById('chart-trend').getContext('2d');
+      trendChart = new Chart(trendCtx, {
+        type: 'bar',
+        data: {
+          labels: trendData.map(d => d.month),
+          datasets: [
+            {
+              label: 'Income',
+              data: trendData.map(d => d.income),
+              backgroundColor: '#4ade80',
+              borderRadius: 4
+            },
+            {
+              label: 'Expense',
+              data: trendData.map(d => d.expense),
+              backgroundColor: '#f87171',
+              borderRadius: 4
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {
+            x: { ticks: { color: '#8888a8', font: { size: 10 } }, grid: { color: '#222238' } },
+            y: {
+              ticks: {
+                color: '#8888a8',
+                callback: function(v) { return '₹' + (v >= 1000 ? Math.round(v/1000) + 'K' : v); }
+              },
+              grid: { color: '#222238' }
+            }
+          },
+          plugins: {
+            legend: {
+              labels: { color: '#c0c0d0', padding: 12, font: { size: 11 } }
+            },
+            tooltip: {
+              callbacks: {
+                label: function(ctx) { return ctx.dataset.label + ': ' + formatCurrency(ctx.raw); }
+              }
+            }
+          }
+        }
+      });
 
       // Insights
       const topCat = sortedCats[0];
@@ -1710,12 +1825,195 @@
       downloadCSV(rows.join('\n'), 'analytics_report.csv');
     }
 
-    /* -- Category Suggestions -- */
-    function updateCategorySuggestions() {
+    /* -- Predefined Expense Categories -- */
+    const EXPENSE_CATEGORIES = [
+      'Groceries', 'Rent', 'Utilities', 'Transport', 'Food & Dining',
+      'Entertainment', 'Health & Medical', 'Education', 'Shopping',
+      'Insurance', 'Subscriptions', 'Travel', 'Personal Care', 'Gifts & Donations',
+      'Salary', 'Freelance', 'Investment', 'Business', 'Other'
+    ];
+
+    const CATEGORY_COLORS = {
+      'Groceries': '#4ade80',
+      'Rent': '#f87171',
+      'Utilities': '#fbbf24',
+      'Transport': '#60a5fa',
+      'Food & Dining': '#fb923c',
+      'Entertainment': '#c084fc',
+      'Health & Medical': '#2dd4bf',
+      'Education': '#818cf8',
+      'Shopping': '#f472b6',
+      'Insurance': '#a3e635',
+      'Subscriptions': '#e879f9',
+      'Travel': '#22d3ee',
+      'Personal Care': '#fca5a5',
+      'Gifts & Donations': '#fdba74',
+      'Salary': '#34d399',
+      'Freelance': '#67e8f9',
+      'Investment': '#a78bfa',
+      'Business': '#bef264',
+      'EMI': '#fbbf24',
+      'Expense': '#f87171',
+      'Uncategorized': '#6b7280',
+      'Other': '#9ca3af'
+    };
+
+    function populateCategoryDropdown() {
+      const sel = document.getElementById('txn-category');
+      if (!sel) return;
+      // keep first option (Select category...)
+      sel.innerHTML = '<option value="">Select category...</option>';
+      // Add predefined categories
+      EXPENSE_CATEGORIES.forEach(c => {
+        const opt = document.createElement('option');
+        opt.value = c;
+        opt.textContent = c;
+        sel.appendChild(opt);
+      });
+      // Add custom categories from existing transactions
+      const customCats = new Set();
+      getAllTransactions().forEach(t => {
+        if (t.category && !EXPENSE_CATEGORIES.includes(t.category)) customCats.add(t.category);
+      });
+      if (customCats.size) {
+        const optGroup = document.createElement('optgroup');
+        optGroup.label = 'Custom';
+        customCats.forEach(c => {
+          const opt = document.createElement('option');
+          opt.value = c;
+          opt.textContent = c;
+          optGroup.appendChild(opt);
+        });
+        sel.appendChild(optGroup);
+      }
+    }
+
+    function populateCategoryFilter() {
+      const sel = document.getElementById('category-filter');
+      if (!sel) return;
       const cats = new Set();
       getAllTransactions().forEach(t => { if (t.category) cats.add(t.category); });
-      const dl = document.getElementById('category-suggestions');
-      if (dl) dl.innerHTML = Array.from(cats).map(c => '<option value="' + esc(c) + '">').join('');
+      sel.innerHTML = '<option value="">All Categories</option>';
+      Array.from(cats).sort().forEach(c => {
+        const opt = document.createElement('option');
+        opt.value = c;
+        opt.textContent = c;
+        sel.appendChild(opt);
+      });
+    }
+
+    /* -- Budget Tracking -- */
+    const BUDGET_KEY = 'finance_tracker_budgets';
+
+    function getAllBudgets() {
+      const raw = localStorage.getItem(BUDGET_KEY);
+      return raw ? JSON.parse(raw) : {};
+    }
+
+    function saveBudgetsData(budgets) {
+      localStorage.setItem(BUDGET_KEY, JSON.stringify(budgets));
+    }
+
+    function openBudgetModal() {
+      document.getElementById('budget-modal').classList.add('open');
+      // Populate month dropdown
+      const sel = document.getElementById('budget-month-select');
+      const months = getUniqueMonths();
+      // Add current month if not present
+      const now = new Date();
+      const monthNames = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+      const currentMonth = monthNames[now.getMonth()] + ' ' + now.getFullYear();
+      if (!months.includes(currentMonth)) months.unshift(currentMonth);
+      sel.innerHTML = months.map(m => '<option value="' + esc(m) + '">' + esc(m) + '</option>').join('');
+      renderBudgetForMonth();
+    }
+
+    function closeBudgetModal() {
+      document.getElementById('budget-modal').classList.remove('open');
+    }
+
+    function renderBudgetForMonth() {
+      const month = document.getElementById('budget-month-select').value;
+      if (!month) return;
+
+      const budgets = getAllBudgets();
+      const monthBudgets = budgets[month] || {};
+      const summary = getMonthSummary(month);
+      const txns = getTransactionsForMonth(month);
+
+      // Summary cards
+      const totalBudget = Object.values(monthBudgets).reduce((s,v) => s + v, 0);
+      const totalSpent = summary.expense + summary.emi;
+      const remaining = totalBudget - totalSpent;
+      const pct = totalBudget > 0 ? Math.round(totalSpent / totalBudget * 100) : 0;
+
+      document.getElementById('budget-summary').innerHTML =
+        '<div class="summary-card"><div class="label">Total Budget</div><div class="value blue">' + (totalBudget > 0 ? formatCurrency(totalBudget) : 'Not set') + '</div></div>' +
+        '<div class="summary-card"><div class="label">Total Spent</div><div class="value red">' + formatCurrency(totalSpent) + '</div></div>' +
+        '<div class="summary-card"><div class="label">Remaining</div><div class="value ' + (remaining >= 0 ? 'green' : 'red') + '">' + (totalBudget > 0 ? formatCurrency(remaining) : '—') + '</div>' +
+          (totalBudget > 0 ? '<div class="label">' + pct + '% used</div>' : '') +
+        '</div>';
+
+      // Per-category breakdown with progress bars
+      const catSpent = {};
+      txns.filter(t => ['Expense','EMI'].includes(t.entryType)).forEach(t => {
+        const cat = t.category || 'Uncategorized';
+        catSpent[cat] = (catSpent[cat] || 0) + parseFloat(t.amount);
+      });
+
+      const allCats = new Set([...Object.keys(monthBudgets), ...Object.keys(catSpent)]);
+      let html = '';
+      Array.from(allCats).sort().forEach(cat => {
+        const budget = monthBudgets[cat] || 0;
+        const spent = catSpent[cat] || 0;
+        const pct = budget > 0 ? Math.min(Math.round(spent / budget * 100), 100) : (spent > 0 ? 100 : 0);
+        const overBudget = budget > 0 && spent > budget;
+        const color = CATEGORY_COLORS[cat] || '#7c5cfc';
+        const barColor = overBudget ? '#f87171' : color;
+
+        html += '<div class="budget-cat-row">' +
+          '<div class="budget-cat-info">' +
+            '<span class="budget-cat-dot" style="background:' + color + ';"></span>' +
+            '<span class="budget-cat-name">' + esc(cat) + '</span>' +
+            '<span class="budget-cat-amounts">' + formatCurrency(spent) + (budget > 0 ? ' / ' + formatCurrency(budget) : '') + '</span>' +
+            (overBudget ? '<span class="budget-over-badge">⚠️ Over</span>' : '') +
+          '</div>' +
+          '<div class="budget-progress-track">' +
+            '<div class="budget-progress-fill" style="width:' + pct + '%;background:' + barColor + ';"></div>' +
+          '</div>' +
+        '</div>';
+      });
+
+      document.getElementById('budget-categories-list').innerHTML = html || '<p style="color:#6a6a88;">No expenses this month.</p>';
+
+      // Budget setting inputs
+      const grid = document.getElementById('budget-set-grid');
+      const catsToShow = EXPENSE_CATEGORIES.filter(c => !['Salary','Freelance','Investment','Business'].includes(c));
+      grid.innerHTML = catsToShow.map(cat =>
+        '<div class="budget-set-row">' +
+          '<label>' + '<span class="budget-cat-dot" style="background:' + (CATEGORY_COLORS[cat] || '#7c5cfc') + ';"></span> ' + esc(cat) + '</label>' +
+          '<input type="number" id="budget-input-' + cat.replace(/[^a-zA-Z0-9]/g, '_') + '" value="' + (monthBudgets[cat] || '') + '" placeholder="₹ 0" min="0" step="100" style="padding:6px 10px;border:1px solid #3a3a5a;border-radius:6px;background:#1a1a2e;color:#e0e0e0;width:120px;">' +
+        '</div>'
+      ).join('');
+    }
+
+    function saveBudgets() {
+      const month = document.getElementById('budget-month-select').value;
+      if (!month) return;
+
+      const budgets = getAllBudgets();
+      budgets[month] = {};
+
+      const catsToShow = EXPENSE_CATEGORIES.filter(c => !['Salary','Freelance','Investment','Business'].includes(c));
+      catsToShow.forEach(cat => {
+        const id = 'budget-input-' + cat.replace(/[^a-zA-Z0-9]/g, '_');
+        const val = parseFloat(document.getElementById(id).value) || 0;
+        if (val > 0) budgets[month][cat] = val;
+      });
+
+      saveBudgetsData(budgets);
+      renderBudgetForMonth();
+      alert('Budgets saved for ' + month + '!');
     }
 
     /* -- Override original render + openModal + handleSubmit to include new fields -- */
@@ -1724,7 +2022,8 @@
       filteredTxns = getAllTransactions();
       applySorting();
       renderFiltered();
-      updateCategorySuggestions();
+      populateCategoryDropdown();
+      populateCategoryFilter();
       clearBulkSelection();
     };
 
@@ -1782,12 +2081,14 @@
       if (e.key === 'Escape') {
         closeModal(); closeImportModal(); closeTrackerModal(); closeFilterModal();
         try { closeAnalyticsModal(); } catch(ex) {}
+        try { closeBudgetModal(); } catch(ex) {}
       }
     });
 
     /* -- Init enhanced features -- */
     updateSortIndicators();
-    updateCategorySuggestions();
+    populateCategoryDropdown();
+    populateCategoryFilter();
     render();
   </script>
 </body>
