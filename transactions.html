@@ -14,9 +14,12 @@
     <div class="page-header">
       <h2>All Transactions</h2>
       <div class="header-actions">
-        <button class="btn btn-outline" onclick="downloadCSVTemplate()" title="Download a CSV template to fill in your transactions">📄 Template</button>
-        <button class="btn btn-outline" onclick="openImportModal()" title="Import transactions from CSV or Excel file">📥 Import</button>
+        <button class="btn btn-outline" onclick="downloadCSVTemplate()" title="Download a CSV template">📄 Template</button>
+        <button class="btn btn-outline" onclick="openImportModal()" title="Import transactions from CSV or Excel">📥 Import</button>
         <button class="btn btn-outline" onclick="exportTransactionsCSV()" title="Export all transactions to CSV">📤 Export CSV</button>
+        <button class="btn btn-outline" onclick="backupAppData()" title="Backup all app data as JSON">💾 Backup</button>
+        <button class="btn btn-outline" onclick="restoreAppData()" title="Restore app data from backup">♻️ Restore</button>
+        <button class="btn btn-outline" onclick="openAnalyticsModal()" title="View spending analytics">📊 Analytics</button>
         <button class="btn btn-outline" onclick="openTrackerModal()" title="Search transactions by person name">🔍 Track Person</button>
         <button class="btn btn-outline" onclick="openFilterModal()" title="Filter transactions above a certain amount">💰 Filter Amount</button>
         <button class="btn btn-danger" onclick="deleteAllTxns()" title="Delete all transactions">🗑️ Delete All</button>
@@ -24,15 +27,65 @@
       </div>
     </div>
 
+    <!-- Search & Filters -->
+    <div class="search-filters-panel">
+      <div class="search-row">
+        <div class="search-group">
+          <label>🔍 Search</label>
+          <input type="text" id="global-search" placeholder="Search transactions..." oninput="applyFilters()">
+        </div>
+        <div class="search-group">
+          <label>📅 Date Range</label>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <input type="date" id="date-from" onchange="applyFilters()">
+            <span style="color:#8888a8;">to</span>
+            <input type="date" id="date-to" onchange="applyFilters()">
+          </div>
+        </div>
+        <div class="search-group">
+          <label>💰 Amount</label>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <input type="number" id="amount-min" placeholder="Min" onchange="applyFilters()" style="width:80px;">
+            <span style="color:#8888a8;">-</span>
+            <input type="number" id="amount-max" placeholder="Max" onchange="applyFilters()" style="width:80px;">
+          </div>
+        </div>
+        <div class="search-group">
+          <label>📋 Type</label>
+          <select id="entry-type-filter" onchange="applyFilters()">
+            <option value="">All Types</option>
+            <option value="Income">Income</option>
+            <option value="Expense">Expense</option>
+            <option value="EMI">EMI</option>
+            <option value="Loan Given">Loan Given</option>
+            <option value="Loan Taken">Loan Taken</option>
+            <option value="Loan Repaid">Loan Repaid</option>
+            <option value="Loan Received Back">Loan Received Back</option>
+          </select>
+        </div>
+        <div class="search-group" style="justify-content:flex-end;">
+          <button class="btn btn-outline btn-sm" onclick="clearFilters()">Clear</button>
+        </div>
+      </div>
+      <div class="bulk-actions" id="bulk-actions" style="display:none;">
+        <span id="selected-count">0 selected</span>
+        <button class="btn btn-danger btn-sm" onclick="bulkDelete()">🗑️ Delete Selected</button>
+        <button class="btn btn-outline btn-sm" onclick="bulkExport()">📤 Export Selected</button>
+        <button class="btn btn-outline btn-sm" onclick="clearBulkSelection()">Clear Selection</button>
+      </div>
+    </div>
+
     <div class="table-wrap">
       <table>
         <thead>
           <tr>
-            <th>ID</th>
-            <th>Date</th>
-            <th>Amount</th>
-            <th>Entry Type</th>
-            <th>Person</th>
+            <th style="width:40px;"><input type="checkbox" id="select-all" onchange="toggleSelectAll()"></th>
+            <th class="sortable" onclick="sortBy('id')">ID <span class="sort-indicator" data-col="id"></span></th>
+            <th class="sortable" onclick="sortBy('date')">Date <span class="sort-indicator" data-col="date"></span></th>
+            <th class="sortable" onclick="sortBy('amount')">Amount <span class="sort-indicator" data-col="amount"></span></th>
+            <th class="sortable" onclick="sortBy('entryType')">Entry Type <span class="sort-indicator" data-col="entryType"></span></th>
+            <th class="sortable" onclick="sortBy('person')">Person <span class="sort-indicator" data-col="person"></span></th>
+            <th>Category</th>
             <th>Month</th>
             <th>Loan Status</th>
             <th>Actions</th>
@@ -67,6 +120,15 @@
         <div class="form-group" id="person-group">
           <label for="txn-person">Person</label>
           <input type="text" id="txn-person" placeholder="Name of person">
+        </div>
+        <div class="form-group">
+          <label for="txn-category">Category <span style="color:#6a6a88;font-size:.8rem;font-weight:normal;">(optional)</span></label>
+          <input type="text" id="txn-category" placeholder="e.g., Groceries, Rent, Salary" list="category-suggestions">
+          <datalist id="category-suggestions"></datalist>
+        </div>
+        <div class="form-group">
+          <label for="txn-description">Description <span style="color:#6a6a88;font-size:.8rem;font-weight:normal;">(optional)</span></label>
+          <textarea id="txn-description" placeholder="Additional notes..." rows="2" style="width:100%;padding:8px 12px;border:1px solid #3a3a5a;border-radius:6px;background:#1a1a2e;color:#e0e0e0;font-family:inherit;resize:vertical;"></textarea>
         </div>
         <div class="form-group" id="loan-status-group" style="display:none;">
           <label for="txn-loan-status">Loan Status</label>
@@ -282,6 +344,30 @@
         <button type="button" class="btn btn-primary" id="filter-next-btn" disabled onclick="filterGoToStep2()">Next →</button>
         <button type="button" class="btn btn-primary" id="filter-search-btn" style="display:none;" onclick="runFilter()">🔍 Filter</button>
         <button type="button" class="btn btn-outline" id="filter-export-btn" style="display:none;" onclick="exportFilterResults()">📤 Export Results</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Analytics Modal -->
+  <div class="modal-overlay" id="analytics-modal">
+    <div class="modal modal-wide">
+      <h3>📊 Spending Analytics</h3>
+      <div class="summary-grid" id="analytics-summary"></div>
+      <div style="margin:20px 0;">
+        <h4 style="color:#fff;margin-bottom:12px;">Expense Categories</h4>
+        <div id="analytics-categories" style="background:#161625;padding:16px;border-radius:8px;border:1px solid #2a2a3d;"></div>
+      </div>
+      <div style="margin:20px 0;">
+        <h4 style="color:#fff;margin-bottom:12px;">Monthly Trend (Last 6 Months)</h4>
+        <div id="analytics-trend" style="background:#161625;padding:16px;border-radius:8px;border:1px solid #2a2a3d;"></div>
+      </div>
+      <div style="margin:20px 0;">
+        <h4 style="color:#fff;margin-bottom:12px;">Insights</h4>
+        <div id="analytics-insights"></div>
+      </div>
+      <div class="form-actions">
+        <button type="button" class="btn btn-outline" onclick="closeAnalyticsModal()">Close</button>
+        <button type="button" class="btn btn-primary" onclick="exportAnalytics()">📤 Export Report</button>
       </div>
     </div>
   </div>
@@ -1346,6 +1432,363 @@
 
       downloadCSV(csvRows.join('\n'), 'filter_above_' + minAmt + '_results.csv');
     }
+
+    /* ======== ENHANCED FEATURES ======== */
+
+    let currentSort = { column: 'id', direction: 'desc' };
+    let filteredTxns = [];
+    let selectedIds = new Set();
+
+    /* -- Search & Filters -- */
+    function applyFilters() {
+      const search = document.getElementById('global-search').value.toLowerCase();
+      const dateFrom = document.getElementById('date-from').value;
+      const dateTo = document.getElementById('date-to').value;
+      const amtMin = parseFloat(document.getElementById('amount-min').value);
+      const amtMax = parseFloat(document.getElementById('amount-max').value);
+      const typeFilter = document.getElementById('entry-type-filter').value;
+
+      filteredTxns = getAllTransactions().filter(t => {
+        const text = [t.person||'', t.category||'', t.description||'', t.entryType].join(' ').toLowerCase();
+        if (search && !text.includes(search)) return false;
+        if (dateFrom && t.date < dateFrom) return false;
+        if (dateTo && t.date > dateTo) return false;
+        const amt = parseFloat(t.amount) || 0;
+        if (!isNaN(amtMin) && amt < amtMin) return false;
+        if (!isNaN(amtMax) && amt > amtMax) return false;
+        if (typeFilter && t.entryType !== typeFilter) return false;
+        return true;
+      });
+      applySorting();
+      renderFiltered();
+    }
+
+    function clearFilters() {
+      document.getElementById('global-search').value = '';
+      document.getElementById('date-from').value = '';
+      document.getElementById('date-to').value = '';
+      document.getElementById('amount-min').value = '';
+      document.getElementById('amount-max').value = '';
+      document.getElementById('entry-type-filter').value = '';
+      applyFilters();
+    }
+
+    /* -- Sorting -- */
+    function sortBy(col) {
+      if (currentSort.column === col) {
+        currentSort.direction = currentSort.direction === 'asc' ? 'desc' : 'asc';
+      } else {
+        currentSort.column = col;
+        currentSort.direction = 'desc';
+      }
+      applySorting();
+      updateSortIndicators();
+      renderFiltered();
+    }
+
+    function applySorting() {
+      const col = currentSort.column;
+      const dir = currentSort.direction;
+      filteredTxns.sort((a, b) => {
+        let va = a[col], vb = b[col];
+        if (col === 'amount') { va = parseFloat(va); vb = parseFloat(vb); }
+        else if (col === 'date') { va = new Date(va); vb = new Date(vb); }
+        else if (col === 'id') { va = parseInt(va); vb = parseInt(vb); }
+        else { va = String(va||'').toLowerCase(); vb = String(vb||'').toLowerCase(); }
+        if (va < vb) return dir === 'asc' ? -1 : 1;
+        if (va > vb) return dir === 'asc' ? 1 : -1;
+        return 0;
+      });
+    }
+
+    function updateSortIndicators() {
+      document.querySelectorAll('.sort-indicator').forEach(el => el.textContent = '');
+      const el = document.querySelector(`.sort-indicator[data-col="${currentSort.column}"]`);
+      if (el) el.textContent = currentSort.direction === 'asc' ? ' ↑' : ' ↓';
+    }
+
+    /* -- Bulk Operations -- */
+    function toggleSelectAll() {
+      const checked = document.getElementById('select-all').checked;
+      document.querySelectorAll('input.txn-checkbox').forEach(cb => {
+        cb.checked = checked;
+        const id = parseInt(cb.dataset.id);
+        checked ? selectedIds.add(id) : selectedIds.delete(id);
+      });
+      updateBulkBar();
+    }
+
+    function toggleSelect(id) {
+      selectedIds.has(id) ? selectedIds.delete(id) : selectedIds.add(id);
+      updateBulkBar();
+    }
+
+    function updateBulkBar() {
+      const bar = document.getElementById('bulk-actions');
+      if (selectedIds.size) {
+        bar.style.display = 'flex';
+        document.getElementById('selected-count').textContent = selectedIds.size + ' selected';
+      } else {
+        bar.style.display = 'none';
+      }
+    }
+
+    function clearBulkSelection() {
+      selectedIds.clear();
+      document.querySelectorAll('input.txn-checkbox').forEach(cb => cb.checked = false);
+      document.getElementById('select-all').checked = false;
+      updateBulkBar();
+    }
+
+    function bulkDelete() {
+      if (!selectedIds.size) return;
+      if (!confirm('Delete ' + selectedIds.size + ' selected transactions?')) return;
+      selectedIds.forEach(id => deleteTransaction(id));
+      selectedIds.clear();
+      applyFilters();
+    }
+
+    function bulkExport() {
+      if (!selectedIds.size) return;
+      const txns = getAllTransactions().filter(t => selectedIds.has(t.id));
+      const headers = 'date,amount,entryType,person,loanStatus,category,description';
+      const rows = [headers];
+      txns.forEach(t => {
+        rows.push([t.date, t.amount, t.entryType, csvEscape(t.person||''), t.loanStatus||'', csvEscape(t.category||''), csvEscape(t.description||'')].join(','));
+      });
+      downloadCSV(rows.join('\n'), 'selected_transactions_' + txns.length + '.csv');
+    }
+
+    /* -- Enhanced Render -- */
+    function renderFiltered() {
+      const body = document.getElementById('txn-body');
+      const empty = document.getElementById('empty');
+      if (!filteredTxns.length) { body.innerHTML = ''; empty.style.display = 'block'; return; }
+      empty.style.display = 'none';
+      body.innerHTML = filteredTxns.map(t => {
+        const sel = selectedIds.has(t.id);
+        return `<tr${sel ? ' style="background:#1e1e35;"' : ''}>
+          <td><input type="checkbox" class="txn-checkbox" data-id="${t.id}" ${sel ? 'checked' : ''} onchange="toggleSelect(${t.id})"></td>
+          <td>${t.id}</td>
+          <td>${t.date}</td>
+          <td>${formatCurrency(t.amount)}</td>
+          <td><span class="badge ${badgeClass(t.entryType)}">${esc(t.entryType)}</span></td>
+          <td>${esc(t.person || '—')}</td>
+          <td>${esc(t.category || '—')}</td>
+          <td>${esc(deriveMonth(t.date))}</td>
+          <td>${t.loanStatus ? '<span class="badge ' + loanStatusBadge(t.loanStatus) + '">' + esc(t.loanStatus) + '</span>' : '—'}</td>
+          <td>
+            <button class="btn btn-outline btn-sm" onclick="editTxn(${t.id})">Edit</button>
+            <button class="btn btn-danger btn-sm" onclick="deleteTxn(${t.id})">Del</button>
+          </td></tr>`;
+      }).join('');
+    }
+
+    /* -- Backup & Restore -- */
+    function backupAppData() {
+      const data = {
+        version: '2.0',
+        timestamp: new Date().toISOString(),
+        transactions: getAllTransactions(),
+        rawImport: getRawImportData()
+      };
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = 'finance_backup_' + new Date().toISOString().split('T')[0] + '.json';
+      link.click();
+      URL.revokeObjectURL(link.href);
+      alert('Backup saved!');
+    }
+
+    function restoreAppData() {
+      const inp = document.createElement('input');
+      inp.type = 'file'; inp.accept = '.json';
+      inp.onchange = () => {
+        const file = inp.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const data = JSON.parse(reader.result);
+            if (!data.transactions || !Array.isArray(data.transactions)) {
+              alert('Invalid backup file.'); return;
+            }
+            if (!confirm('Replace all data with ' + data.transactions.length + ' transactions from backup (' + (data.timestamp || 'unknown date') + ')?')) return;
+            saveAllTransactions(data.transactions);
+            if (data.rawImport) saveRawImportData(data.rawImport.headers, data.rawImport.rows);
+            applyFilters();
+            alert('Restored ' + data.transactions.length + ' transactions!');
+          } catch(e) { alert('Error: ' + e.message); }
+        };
+        reader.readAsText(file);
+      };
+      inp.click();
+    }
+
+    /* -- Analytics Modal -- */
+    function openAnalyticsModal() {
+      document.getElementById('analytics-modal').classList.add('open');
+      generateAnalytics();
+    }
+    function closeAnalyticsModal() {
+      document.getElementById('analytics-modal').classList.remove('open');
+    }
+
+    function generateAnalytics() {
+      const txns = getAllTransactions();
+      if (!txns.length) {
+        document.getElementById('analytics-summary').innerHTML = '<p style="color:#8888a8;">No transactions to analyze.</p>';
+        document.getElementById('analytics-categories').innerHTML = '';
+        document.getElementById('analytics-trend').innerHTML = '';
+        document.getElementById('analytics-insights').innerHTML = '';
+        return;
+      }
+      const expenses = txns.filter(t => ['Expense','EMI'].includes(t.entryType));
+      const incomes = txns.filter(t => t.entryType === 'Income');
+      const totalIncome = incomes.reduce((s,t) => s + parseFloat(t.amount), 0);
+      const totalExpense = expenses.reduce((s,t) => s + parseFloat(t.amount), 0);
+      const months = getUniqueMonths();
+      const avgMonthlyExp = totalExpense / Math.max(1, months.length);
+      const savingsRate = totalIncome > 0 ? Math.round((totalIncome - totalExpense) / totalIncome * 100) : 0;
+
+      document.getElementById('analytics-summary').innerHTML =
+        '<div class="summary-card"><div class="label">Total Income</div><div class="value green">' + formatCurrency(totalIncome) + '</div></div>' +
+        '<div class="summary-card"><div class="label">Total Expenses</div><div class="value red">' + formatCurrency(totalExpense) + '</div></div>' +
+        '<div class="summary-card"><div class="label">Net Savings</div><div class="value ' + (totalIncome - totalExpense >= 0 ? 'green' : 'red') + '">' + formatCurrency(totalIncome - totalExpense) + '</div></div>' +
+        '<div class="summary-card"><div class="label">Avg Monthly Expense</div><div class="value purple">' + formatCurrency(avgMonthlyExp) + '</div></div>';
+
+      // Categories
+      const catMap = {};
+      expenses.forEach(t => {
+        const cat = t.category || t.entryType;
+        catMap[cat] = (catMap[cat] || 0) + parseFloat(t.amount);
+      });
+      const sortedCats = Object.entries(catMap).sort(([,a],[,b]) => b - a).slice(0, 8);
+      const maxCat = sortedCats[0] ? sortedCats[0][1] : 1;
+      document.getElementById('analytics-categories').innerHTML = sortedCats.map(([cat, amt]) =>
+        '<div class="analytics-bar-row">' +
+          '<span class="analytics-bar-label">' + esc(cat) + '</span>' +
+          '<div class="analytics-bar-track"><div class="analytics-bar-fill" style="width:' + Math.round(amt/maxCat*100) + '%;"></div></div>' +
+          '<span class="analytics-bar-value">' + formatCurrency(amt) + '</span>' +
+        '</div>'
+      ).join('');
+
+      // Monthly trend
+      const trendMonths = months.slice(0, 6).reverse();
+      const trendData = trendMonths.map(m => {
+        const s = getMonthSummary(m);
+        return { month: m, income: s.income, expense: s.expense + s.emi };
+      });
+      const trendMax = Math.max(...trendData.map(d => Math.max(d.income, d.expense)), 1);
+      document.getElementById('analytics-trend').innerHTML = trendData.map(d =>
+        '<div class="trend-row">' +
+          '<span class="trend-month">' + esc(d.month) + '</span>' +
+          '<div class="trend-bars">' +
+            '<div class="trend-bar green-bar" style="width:' + Math.round(d.income/trendMax*100) + '%" title="Income: ' + formatCurrency(d.income) + '"></div>' +
+            '<div class="trend-bar red-bar" style="width:' + Math.round(d.expense/trendMax*100) + '%" title="Expense: ' + formatCurrency(d.expense) + '"></div>' +
+          '</div>' +
+        '</div>'
+      ).join('') + '<div style="margin-top:8px;font-size:.75rem;color:#6a6a88;"><span style="color:#4ade80;">■</span> Income &nbsp; <span style="color:#f87171;">■</span> Expense</div>';
+
+      // Insights
+      const topCat = sortedCats[0];
+      const highMonth = trendData.reduce((max,d) => d.expense > max.expense ? d : max, trendData[0] || {month:'N/A',expense:0});
+      document.getElementById('analytics-insights').innerHTML =
+        '<div class="insight-item">💸 Top category: <strong>' + (topCat ? topCat[0] + ' (' + formatCurrency(topCat[1]) + ')' : 'N/A') + '</strong></div>' +
+        '<div class="insight-item">📈 Highest spend month: <strong>' + highMonth.month + ' (' + formatCurrency(highMonth.expense) + ')</strong></div>' +
+        '<div class="insight-item">💡 Savings rate: <strong>' + savingsRate + '%</strong></div>' +
+        '<div class="insight-item">📊 Total transactions: <strong>' + txns.length + '</strong></div>';
+    }
+
+    function exportAnalytics() {
+      const rows = ['Month,Income,Expense,EMI,Net'];
+      getUniqueMonths().forEach(m => {
+        const s = getMonthSummary(m);
+        rows.push([m, s.income, s.expense, s.emi, s.income - s.expense - s.emi].join(','));
+      });
+      downloadCSV(rows.join('\n'), 'analytics_report.csv');
+    }
+
+    /* -- Category Suggestions -- */
+    function updateCategorySuggestions() {
+      const cats = new Set();
+      getAllTransactions().forEach(t => { if (t.category) cats.add(t.category); });
+      const dl = document.getElementById('category-suggestions');
+      if (dl) dl.innerHTML = Array.from(cats).map(c => '<option value="' + esc(c) + '">').join('');
+    }
+
+    /* -- Override original render + openModal + handleSubmit to include new fields -- */
+    const _origRender = render;
+    render = function() {
+      filteredTxns = getAllTransactions();
+      applySorting();
+      renderFiltered();
+      updateCategorySuggestions();
+      clearBulkSelection();
+    };
+
+    const _origOpenModal = openModal;
+    openModal = function(txn) {
+      document.getElementById('modal').classList.add('open');
+      if (txn) {
+        document.getElementById('modal-title').textContent = 'Edit Transaction';
+        document.getElementById('submit-btn').textContent = 'Save';
+        document.getElementById('edit-id').value = txn.id;
+        document.getElementById('txn-date').value = txn.date;
+        document.getElementById('txn-amount').value = txn.amount;
+        document.getElementById('txn-type').value = txn.entryType;
+        document.getElementById('txn-person').value = txn.person || '';
+        document.getElementById('txn-category').value = txn.category || '';
+        document.getElementById('txn-description').value = txn.description || '';
+        document.getElementById('txn-loan-status').value = txn.loanStatus || 'Pending';
+        togglePersonField();
+      } else {
+        document.getElementById('modal-title').textContent = 'Add Transaction';
+        document.getElementById('submit-btn').textContent = 'Add';
+        document.getElementById('txn-form').reset();
+        document.getElementById('edit-id').value = '';
+        document.getElementById('txn-category').value = '';
+        document.getElementById('txn-description').value = '';
+        togglePersonField();
+      }
+    };
+
+    const _origSubmit = handleSubmit;
+    handleSubmit = function(e) {
+      e.preventDefault();
+      const type = document.getElementById('txn-type').value;
+      const loanTypes = ['Loan Given','Loan Taken','Loan Repaid','Loan Received Back'];
+      const isLoan = loanTypes.includes(type);
+      const data = {
+        date: document.getElementById('txn-date').value,
+        amount: parseFloat(document.getElementById('txn-amount').value),
+        entryType: type,
+        person: document.getElementById('txn-person').value.trim(),
+        loanStatus: isLoan ? document.getElementById('txn-loan-status').value : '',
+        category: document.getElementById('txn-category').value.trim(),
+        description: document.getElementById('txn-description').value.trim(),
+      };
+      const editId = document.getElementById('edit-id').value;
+      if (editId) { updateTransaction(parseInt(editId), data); }
+      else { addTransaction(data); }
+      closeModal();
+      render();
+    };
+
+    /* -- Keyboard shortcuts -- */
+    document.addEventListener('keydown', (e) => {
+      if (e.ctrlKey && e.key === 'n') { e.preventDefault(); openModal(); }
+      if (e.key === 'Escape') {
+        closeModal(); closeImportModal(); closeTrackerModal(); closeFilterModal();
+        try { closeAnalyticsModal(); } catch(ex) {}
+      }
+    });
+
+    /* -- Init enhanced features -- */
+    updateSortIndicators();
+    updateCategorySuggestions();
+    render();
   </script>
 </body>
 </html>
