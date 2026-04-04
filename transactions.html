@@ -1,0 +1,1351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>All Transactions — Finance Tracker</title>
+  <link rel="stylesheet" href="css/style.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+</head>
+<body>
+  <header class="navbar" id="navbar"></header>
+
+  <div class="container">
+    <div class="page-header">
+      <h2>All Transactions</h2>
+      <div class="header-actions">
+        <button class="btn btn-outline" onclick="downloadCSVTemplate()" title="Download a CSV template to fill in your transactions">📄 Template</button>
+        <button class="btn btn-outline" onclick="openImportModal()" title="Import transactions from CSV or Excel file">📥 Import</button>
+        <button class="btn btn-outline" onclick="exportTransactionsCSV()" title="Export all transactions to CSV">📤 Export CSV</button>
+        <button class="btn btn-outline" onclick="openTrackerModal()" title="Search transactions by person name">🔍 Track Person</button>
+        <button class="btn btn-outline" onclick="openFilterModal()" title="Filter transactions above a certain amount">💰 Filter Amount</button>
+        <button class="btn btn-danger" onclick="deleteAllTxns()" title="Delete all transactions">🗑️ Delete All</button>
+        <button class="btn btn-primary" onclick="openModal()">+ Add Transaction</button>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Date</th>
+            <th>Amount</th>
+            <th>Entry Type</th>
+            <th>Person</th>
+            <th>Month</th>
+            <th>Loan Status</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="txn-body"></tbody>
+      </table>
+    </div>
+    <div id="empty" class="empty-state" style="display:none;">No transactions yet. Click <strong>+ Add Transaction</strong> to get started.</div>
+  </div>
+
+  <!-- Modal -->
+  <div class="modal-overlay" id="modal">
+    <div class="modal">
+      <h3 id="modal-title">Add Transaction</h3>
+      <form id="txn-form" onsubmit="handleSubmit(event)">
+        <input type="hidden" id="edit-id">
+        <div class="form-group">
+          <label for="txn-date">Date</label>
+          <input type="date" id="txn-date" required>
+        </div>
+        <div class="form-group">
+          <label for="txn-amount">Amount (₹)</label>
+          <input type="number" id="txn-amount" min="0" step="0.01" required>
+        </div>
+        <div class="form-group">
+          <label for="txn-type">Entry Type</label>
+          <select id="txn-type" required onchange="togglePersonField()">
+            <option value="">Select type</option>
+          </select>
+        </div>
+        <div class="form-group" id="person-group">
+          <label for="txn-person">Person</label>
+          <input type="text" id="txn-person" placeholder="Name of person">
+        </div>
+        <div class="form-group" id="loan-status-group" style="display:none;">
+          <label for="txn-loan-status">Loan Status</label>
+          <select id="txn-loan-status">
+            <option value="Pending">Pending</option>
+            <option value="Settled">Settled</option>
+          </select>
+        </div>
+        <div class="form-actions">
+          <button type="button" class="btn btn-outline" onclick="closeModal()">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="submit-btn">Add</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Import Modal -->
+  <div class="modal-overlay" id="import-modal">
+    <div class="modal modal-wide">
+      <h3 id="import-modal-title">Import Transactions</h3>
+
+      <!-- Step 1: File Upload -->
+      <div id="import-step-1">
+        <div class="import-info">
+          <p>Upload a <strong>CSV or Excel (.xlsx / .xls)</strong> file — bank statements work too!</p>
+          <p class="hint">We'll help you map columns in the next step.</p>
+        </div>
+        <div class="drop-zone" id="drop-zone">
+          <div class="drop-zone-text">
+            <span style="font-size:2rem;">📂</span>
+            <p id="drop-zone-label">Drag & drop your CSV / Excel file here</p>
+            <p class="hint">or click to browse</p>
+          </div>
+          <input type="file" id="csv-file" accept=".csv,.xlsx,.xls" style="display:none;">
+        </div>
+      </div>
+
+      <!-- Step 2: Column Mapping -->
+      <div id="import-step-2" style="display:none;">
+        <div class="import-info">
+          <p>Map your file's columns to the required fields. We auto-detected what we could.</p>
+        </div>
+        <div class="mapping-grid">
+          <div class="mapping-row">
+            <label>Date column <span class="required">*</span></label>
+            <select id="map-date" class="map-select"></select>
+          </div>
+          <div class="mapping-row">
+            <label>Amount column</label>
+            <select id="map-amount" class="map-select"></select>
+          </div>
+          <div class="mapping-row">
+            <label>Debit column (Expense)</label>
+            <select id="map-debit" class="map-select"></select>
+          </div>
+          <div class="mapping-row">
+            <label>Credit column (Income)</label>
+            <select id="map-credit" class="map-select"></select>
+          </div>
+          <div class="mapping-row">
+            <label>Entry Type column</label>
+            <select id="map-type" class="map-select"></select>
+          </div>
+          <div class="mapping-row">
+            <label>Description / Narration</label>
+            <select id="map-narration" class="map-select"></select>
+          </div>
+        </div>
+        <div class="preview-section">
+          <p class="preview-title">Preview (first 5 rows):</p>
+          <div class="preview-table-wrap">
+            <table class="preview-table" id="preview-table"></table>
+          </div>
+        </div>
+      </div>
+
+      <div id="import-status" class="import-status" style="display:none;"></div>
+      <div class="form-actions">
+        <button type="button" class="btn btn-outline" onclick="closeImportModal()">Close</button>
+        <button type="button" class="btn btn-outline" id="back-btn" style="display:none;" onclick="goBackToStep1()">← Back</button>
+        <button type="button" class="btn btn-primary" id="next-btn" disabled onclick="goToStep2()">Next →</button>
+        <button type="button" class="btn btn-primary" id="import-btn" style="display:none;" onclick="doImport()">Import All</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Track Person Modal -->
+  <div class="modal-overlay" id="tracker-modal">
+    <div class="modal modal-wide">
+      <h3 id="tracker-title">🔍 Track Person</h3>
+
+      <!-- Step 1: Upload File -->
+      <div id="tracker-step-1">
+        <div class="import-info">
+          <p>Upload your <strong>bank statement (Excel / CSV)</strong> to search for a person's transactions.</p>
+          <p class="hint">This is separate from the main import — your app data won't be affected.</p>
+        </div>
+        <div class="drop-zone" id="tracker-drop-zone">
+          <div class="drop-zone-text">
+            <span style="font-size:2rem;">📂</span>
+            <p id="tracker-drop-label">Drag & drop your CSV / Excel file here</p>
+            <p class="hint">or click to browse</p>
+          </div>
+          <input type="file" id="tracker-file" accept=".csv,.xlsx,.xls" style="display:none;">
+        </div>
+      </div>
+
+      <!-- Step 2: Map Columns + Search -->
+      <div id="tracker-step-2" style="display:none;">
+        <div class="import-info">
+          <p>Choose 3 columns from your file and enter the person's name to search.</p>
+        </div>
+        <div class="mapping-grid">
+          <div class="mapping-row mapping-row-full">
+            <label>Details / Narration column <span class="required">*</span></label>
+            <select id="track-search-col" class="map-select"></select>
+            <p class="hint">Column to search for the person's name</p>
+          </div>
+          <div class="mapping-row">
+            <label>Debit column (Money Given) <span class="required">*</span></label>
+            <select id="track-debit-col" class="map-select"></select>
+          </div>
+          <div class="mapping-row">
+            <label>Credit column (Money Received) <span class="required">*</span></label>
+            <select id="track-credit-col" class="map-select"></select>
+          </div>
+          <div class="mapping-row mapping-row-full">
+            <label>Search for person <span class="required">*</span></label>
+            <input type="text" id="track-search-text" class="map-select" placeholder="e.g. raman, rahul..." style="padding:8px 12px;">
+            <p class="hint">Case-insensitive partial match</p>
+          </div>
+        </div>
+        <div class="preview-section">
+          <p class="preview-title">File preview (first 3 rows):</p>
+          <div class="preview-table-wrap">
+            <table class="preview-table" id="tracker-preview"></table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Step 3: Results -->
+      <div id="tracker-step-3" style="display:none;">
+        <div class="summary-grid tracker-summary" id="tracker-summary"></div>
+        <div class="preview-table-wrap" style="max-height:340px;">
+          <table class="preview-table" id="tracker-table"></table>
+        </div>
+      </div>
+
+      <div class="form-actions">
+        <button type="button" class="btn btn-outline" onclick="closeTrackerModal()">Close</button>
+        <button type="button" class="btn btn-outline" id="tracker-back-btn" style="display:none;" onclick="trackerGoBack()">← Back</button>
+        <button type="button" class="btn btn-primary" id="tracker-next-btn" disabled onclick="trackerGoToStep2()">Next →</button>
+        <button type="button" class="btn btn-primary" id="tracker-search-btn" style="display:none;" onclick="runTrackerSearch()">🔍 Search</button>
+        <button type="button" class="btn btn-outline" id="tracker-export-btn" style="display:none;" onclick="exportTrackerResults()">📤 Export Results</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Filter Amount Modal -->
+  <div class="modal-overlay" id="filter-modal">
+    <div class="modal modal-wide">
+      <h3 id="filter-title">💰 Filter by Amount</h3>
+
+      <!-- Step 1: Upload File -->
+      <div id="filter-step-1">
+        <div class="import-info">
+          <p>Upload your <strong>bank statement (Excel / CSV)</strong> to find transactions above a certain amount.</p>
+        </div>
+        <div class="drop-zone" id="filter-drop-zone">
+          <div class="drop-zone-text">
+            <span style="font-size:2rem;">📂</span>
+            <p id="filter-drop-label">Drag & drop your CSV / Excel file here</p>
+            <p class="hint">or click to browse</p>
+          </div>
+          <input type="file" id="filter-file" accept=".csv,.xlsx,.xls" style="display:none;">
+        </div>
+      </div>
+
+      <!-- Step 2: Select Column + Amount -->
+      <div id="filter-step-2" style="display:none;">
+        <div class="import-info">
+          <p>Choose the amount column and set the minimum amount to filter.</p>
+        </div>
+        <div class="mapping-grid">
+          <div class="mapping-row">
+            <label>Amount column <span class="required">*</span></label>
+            <select id="filter-col" class="map-select"></select>
+          </div>
+          <div class="mapping-row">
+            <label>Minimum amount (₹) <span class="required">*</span></label>
+            <input type="number" id="filter-min-amount" class="map-select" placeholder="e.g. 5000" min="0" step="0.01" style="padding:8px 12px;">
+          </div>
+        </div>
+        <div class="preview-section">
+          <p class="preview-title">File preview (first 3 rows):</p>
+          <div class="preview-table-wrap">
+            <table class="preview-table" id="filter-preview"></table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Step 3: Results -->
+      <div id="filter-step-3" style="display:none;">
+        <div class="summary-grid" style="grid-template-columns:repeat(3,1fr);margin-bottom:20px;" id="filter-summary"></div>
+        <div class="preview-table-wrap" style="max-height:340px;">
+          <table class="preview-table" id="filter-table"></table>
+        </div>
+      </div>
+
+      <div class="form-actions">
+        <button type="button" class="btn btn-outline" onclick="closeFilterModal()">Close</button>
+        <button type="button" class="btn btn-outline" id="filter-back-btn" style="display:none;" onclick="filterGoBack()">← Back</button>
+        <button type="button" class="btn btn-primary" id="filter-next-btn" disabled onclick="filterGoToStep2()">Next →</button>
+        <button type="button" class="btn btn-primary" id="filter-search-btn" style="display:none;" onclick="runFilter()">🔍 Filter</button>
+        <button type="button" class="btn btn-outline" id="filter-export-btn" style="display:none;" onclick="exportFilterResults()">📤 Export Results</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/app.js"></script>
+  <script>
+    renderNavbar('Transactions');
+
+    // Populate entry type dropdown
+    const typeSelect = document.getElementById('txn-type');
+    EntryTypes.forEach(t => {
+      const opt = document.createElement('option');
+      opt.value = t; opt.textContent = t;
+      typeSelect.appendChild(opt);
+    });
+
+    function togglePersonField() {
+      const type = document.getElementById('txn-type').value;
+      const loanTypes = ['Loan Given','Loan Taken','Loan Repaid','Loan Received Back'];
+      const isLoan = loanTypes.includes(type);
+      document.getElementById('loan-status-group').style.display = isLoan ? 'block' : 'none';
+    }
+
+    function render() {
+      const txns = getAllTransactions();
+      const body = document.getElementById('txn-body');
+      const empty = document.getElementById('empty');
+      if (!txns.length) { body.innerHTML = ''; empty.style.display = 'block'; return; }
+      empty.style.display = 'none';
+
+      // Sort by date descending
+      txns.sort((a, b) => new Date(b.date) - new Date(a.date));
+
+      body.innerHTML = txns.map(t => `
+        <tr>
+          <td>${t.id}</td>
+          <td>${t.date}</td>
+          <td>${formatCurrency(t.amount)}</td>
+          <td><span class="badge ${badgeClass(t.entryType)}">${esc(t.entryType)}</span></td>
+          <td>${esc(t.person || '—')}</td>
+          <td>${esc(deriveMonth(t.date))}</td>
+          <td>${t.loanStatus ? `<span class="badge ${loanStatusBadge(t.loanStatus)}">${esc(t.loanStatus)}</span>` : '—'}</td>
+          <td>
+            <button class="btn btn-outline btn-sm" onclick="editTxn(${t.id})">Edit</button>
+            <button class="btn btn-danger btn-sm" onclick="deleteTxn(${t.id})">Del</button>
+          </td>
+        </tr>`).join('');
+    }
+
+    function openModal(txn) {
+      document.getElementById('modal').classList.add('open');
+      if (txn) {
+        document.getElementById('modal-title').textContent = 'Edit Transaction';
+        document.getElementById('submit-btn').textContent = 'Save';
+        document.getElementById('edit-id').value = txn.id;
+        document.getElementById('txn-date').value = txn.date;
+        document.getElementById('txn-amount').value = txn.amount;
+        document.getElementById('txn-type').value = txn.entryType;
+        document.getElementById('txn-person').value = txn.person || '';
+        document.getElementById('txn-loan-status').value = txn.loanStatus || 'Pending';
+        togglePersonField();
+      } else {
+        document.getElementById('modal-title').textContent = 'Add Transaction';
+        document.getElementById('submit-btn').textContent = 'Add';
+        document.getElementById('txn-form').reset();
+        document.getElementById('edit-id').value = '';
+        togglePersonField();
+      }
+    }
+
+    function closeModal() {
+      document.getElementById('modal').classList.remove('open');
+    }
+
+    function handleSubmit(e) {
+      e.preventDefault();
+      const type = document.getElementById('txn-type').value;
+      const loanTypes = ['Loan Given','Loan Taken','Loan Repaid','Loan Received Back'];
+      const isLoan = loanTypes.includes(type);
+      const data = {
+        date: document.getElementById('txn-date').value,
+        amount: parseFloat(document.getElementById('txn-amount').value),
+        entryType: type,
+        person: document.getElementById('txn-person').value.trim(),
+        loanStatus: isLoan ? document.getElementById('txn-loan-status').value : '',
+      };
+      const editId = document.getElementById('edit-id').value;
+      if (editId) {
+        updateTransaction(parseInt(editId), data);
+      } else {
+        addTransaction(data);
+      }
+      closeModal();
+      render();
+    }
+
+    function editTxn(id) {
+      const txn = getAllTransactions().find(t => t.id === id);
+      if (txn) openModal(txn);
+    }
+
+    function deleteTxn(id) {
+      if (confirm('Delete this transaction?')) {
+        deleteTransaction(id);
+        render();
+      }
+    }
+
+    function deleteAllTxns() {
+      const txns = getAllTransactions();
+      if (!txns.length) { alert('No transactions to delete.'); return; }
+      if (confirm('Are you sure you want to delete ALL ' + txns.length + ' transactions? This cannot be undone.')) {
+        saveAllTransactions([]);
+        render();
+      }
+    }
+
+    /* ---- Import Modal (2-step: upload → map → import) ---- */
+    let selectedFile = null;
+    let parsedHeaders = [];
+    let parsedRows = [];
+
+    function openImportModal() {
+      document.getElementById('import-modal').classList.add('open');
+      resetImportModal();
+    }
+
+    function closeImportModal() {
+      document.getElementById('import-modal').classList.remove('open');
+      resetImportModal();
+    }
+
+    function resetImportModal() {
+      selectedFile = null;
+      parsedHeaders = [];
+      parsedRows = [];
+      document.getElementById('csv-file').value = '';
+      document.getElementById('import-step-1').style.display = 'block';
+      document.getElementById('import-step-2').style.display = 'none';
+      document.getElementById('next-btn').style.display = '';
+      document.getElementById('next-btn').disabled = true;
+      document.getElementById('back-btn').style.display = 'none';
+      document.getElementById('import-btn').style.display = 'none';
+      document.getElementById('import-modal-title').textContent = 'Import Transactions';
+      const status = document.getElementById('import-status');
+      status.style.display = 'none';
+      status.innerHTML = '';
+      document.getElementById('drop-zone').classList.remove('drop-zone-active', 'drop-zone-ready');
+      document.getElementById('drop-zone-label').textContent = 'Drag & drop your CSV / Excel file here';
+    }
+
+    // Drop zone events
+    const dropZone = document.getElementById('drop-zone');
+    const fileInput = document.getElementById('csv-file');
+
+    dropZone.addEventListener('click', () => fileInput.click());
+    dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drop-zone-active'); });
+    dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drop-zone-active'));
+    dropZone.addEventListener('drop', e => {
+      e.preventDefault();
+      dropZone.classList.remove('drop-zone-active');
+      if (e.dataTransfer.files.length) handleFileSelect(e.dataTransfer.files[0]);
+    });
+    fileInput.addEventListener('change', () => {
+      if (fileInput.files.length) handleFileSelect(fileInput.files[0]);
+    });
+
+    function handleFileSelect(file) {
+      const ext = file.name.toLowerCase().split('.').pop();
+      if (!['csv', 'xlsx', 'xls'].includes(ext)) {
+        alert('Please select a .csv, .xlsx or .xls file.');
+        return;
+      }
+      selectedFile = file;
+      document.getElementById('drop-zone-label').textContent = '✅ ' + file.name;
+      dropZone.classList.add('drop-zone-ready');
+      document.getElementById('next-btn').disabled = false;
+    }
+
+    function goToStep2() {
+      if (!selectedFile) return;
+      document.getElementById('next-btn').disabled = true;
+      document.getElementById('next-btn').textContent = 'Reading file...';
+
+      readFileToRows(selectedFile, (err, headers, rows) => {
+        document.getElementById('next-btn').textContent = 'Next →';
+        if (err) {
+          const status = document.getElementById('import-status');
+          status.style.display = 'block';
+          status.className = 'import-status import-error';
+          status.textContent = err;
+          document.getElementById('next-btn').disabled = false;
+          return;
+        }
+        parsedHeaders = headers;
+        parsedRows = rows;
+        populateMappingDropdowns(headers);
+        renderPreview(headers, rows);
+        document.getElementById('import-step-1').style.display = 'none';
+        document.getElementById('import-step-2').style.display = 'block';
+        document.getElementById('next-btn').style.display = 'none';
+        document.getElementById('back-btn').style.display = '';
+        document.getElementById('import-btn').style.display = '';
+        document.getElementById('import-modal-title').textContent = 'Map Columns (' + rows.length + ' rows found)';
+      });
+    }
+
+    function goBackToStep1() {
+      document.getElementById('import-step-1').style.display = 'block';
+      document.getElementById('import-step-2').style.display = 'none';
+      document.getElementById('next-btn').style.display = '';
+      document.getElementById('next-btn').disabled = false;
+      document.getElementById('back-btn').style.display = 'none';
+      document.getElementById('import-btn').style.display = 'none';
+      document.getElementById('import-modal-title').textContent = 'Import Transactions';
+      const status = document.getElementById('import-status');
+      status.style.display = 'none';
+    }
+
+    function readFileToRows(file, cb) {
+      const ext = file.name.toLowerCase().split('.').pop();
+      if (ext === 'csv') {
+        const reader = new FileReader();
+        reader.onload = function(e) {
+          const lines = e.target.result.split(/\r?\n/).filter(l => l.trim());
+          if (lines.length < 2) return cb('File is empty or has only headers.');
+          const headers = parseCSVLine(lines[0]).map(h => h.trim());
+          const rows = [];
+          for (let i = 1; i < lines.length; i++) {
+            const cols = parseCSVLine(lines[i]);
+            const row = {};
+            headers.forEach((h, j) => row[h] = (cols[j] || '').trim());
+            rows.push(row);
+          }
+          cb(null, headers, rows);
+        };
+        reader.readAsText(file);
+      } else {
+        // Excel file
+        const reader = new FileReader();
+        reader.onload = function(e) {
+          try {
+            const data = new Uint8Array(e.target.result);
+            const wb = XLSX.read(data, { type: 'array' });
+            const ws = wb.Sheets[wb.SheetNames[0]];
+            const json = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: false });
+            // Find header row: look for a row with 3+ short non-empty cells
+            // (skips bank metadata rows that have 2 long text cells)
+            let headerIdx = -1;
+            for (let i = 0; i < Math.min(json.length, 30); i++) {
+              const cells = json[i].map(c => String(c).trim()).filter(c => c);
+              // Good header row: 3+ cells, most cells are short (< 40 chars)
+              if (cells.length >= 3) {
+                const shortCells = cells.filter(c => c.length < 40).length;
+                if (shortCells >= 3) { headerIdx = i; break; }
+              }
+            }
+            if (headerIdx === -1) {
+              // Fallback: first row with 2+ cells
+              for (let i = 0; i < Math.min(json.length, 30); i++) {
+                const nonEmpty = json[i].filter(c => String(c).trim()).length;
+                if (nonEmpty >= 2) { headerIdx = i; break; }
+              }
+            }
+            if (headerIdx === -1) return cb('Could not find column headers in the file.');
+            const headers = json[headerIdx].map(h => String(h).trim()).filter(h => h);
+            if (headers.length < 2) return cb('Could not find valid column headers in the file.');
+            const rows = [];
+            for (let i = headerIdx + 1; i < json.length; i++) {
+              const r = json[i];
+              const nonEmpty = r.filter(c => String(c).trim()).length;
+              if (nonEmpty < 2) continue; // skip empty/summary rows
+              const row = {};
+              headers.forEach((h, j) => row[h] = String(r[j] || '').trim());
+              rows.push(row);
+            }
+            if (!rows.length) return cb('No data rows found after headers.');
+            cb(null, headers, rows);
+          } catch(ex) {
+            cb('Failed to parse Excel file: ' + ex.message);
+          }
+        };
+        reader.readAsArrayBuffer(file);
+      }
+    }
+
+    // --- Column mapping auto-detect ---
+    const COLUMN_HINTS = {
+      date:      ['date', 'txn date', 'transaction date', 'value date', 'trans date', 'posting date'],
+      amount:    ['amount', 'txn amount', 'transaction amount'],
+      debit:     ['debit', 'withdrawal', 'dr', 'debit amount', 'withdrawal amt'],
+      credit:    ['credit', 'deposit', 'cr', 'credit amount', 'deposit amt'],
+      type:      ['entrytype', 'entry type', 'type', 'category'],
+      narration: ['narration', 'description', 'particulars', 'remarks', 'details', 'reference', 'ref no'],
+    };
+
+    function autoDetectColumn(headers, hintKey) {
+      const hints = COLUMN_HINTS[hintKey];
+      for (const h of headers) {
+        const lower = h.toLowerCase().trim();
+        if (hints.includes(lower)) return h;
+      }
+      // partial match
+      for (const h of headers) {
+        const lower = h.toLowerCase().trim();
+        for (const hint of hints) {
+          if (lower.includes(hint) || hint.includes(lower)) return h;
+        }
+      }
+      return '';
+    }
+
+    function populateMappingDropdowns(headers) {
+      const ids = ['map-date','map-amount','map-debit','map-credit','map-type','map-narration'];
+      const keys = ['date','amount','debit','credit','type','narration'];
+      const defaultLabels = {
+        'map-date': '',
+        'map-amount': '(use Debit/Credit instead)',
+        'map-debit': '(not used)',
+        'map-credit': '(not used)',
+        'map-type': '(auto-detect from Debit/Credit)',
+        'map-narration': '(skip)',
+      };
+      ids.forEach((id, i) => {
+        const sel = document.getElementById(id);
+        // Rebuild entirely to avoid stale node references
+        sel.innerHTML = '';
+        const defOpt = document.createElement('option');
+        defOpt.value = '';
+        defOpt.textContent = defaultLabels[id] || '';
+        sel.appendChild(defOpt);
+        headers.forEach(h => {
+          const opt = document.createElement('option');
+          opt.value = h;
+          opt.textContent = h;
+          sel.appendChild(opt);
+        });
+        // Auto-select
+        const detected = autoDetectColumn(headers, keys[i]);
+        if (detected) sel.value = detected;
+      });
+    }
+
+    function renderPreview(headers, rows) {
+      const table = document.getElementById('preview-table');
+      const previewRows = rows.slice(0, 5);
+      table.innerHTML = '<thead><tr>' + headers.map(h => '<th>' + esc(h) + '</th>').join('') +
+        '</tr></thead><tbody>' +
+        previewRows.map(r => '<tr>' + headers.map(h => '<td>' + esc(r[h] || '') + '</td>').join('') + '</tr>').join('') +
+        '</tbody>';
+    }
+
+    function doImport() {
+      const dateCol = document.getElementById('map-date').value;
+      const amtCol = document.getElementById('map-amount').value;
+      const debitCol = document.getElementById('map-debit').value;
+      const creditCol = document.getElementById('map-credit').value;
+      const typeCol = document.getElementById('map-type').value;
+      const narrCol = document.getElementById('map-narration').value;
+
+      if (!dateCol) { alert('Please select the Date column.'); return; }
+      if (!amtCol && !debitCol && !creditCol) { alert('Please select Amount or Debit/Credit columns.'); return; }
+
+      document.getElementById('import-btn').disabled = true;
+      document.getElementById('import-btn').textContent = 'Importing...';
+
+      const transactions = [];
+      const errors = [];
+
+      parsedRows.forEach((row, i) => {
+        const rowNum = i + 2;
+        // Parse date
+        const rawDate = row[dateCol] || '';
+        const date = normalizeDate(rawDate);
+        if (!date) { errors.push('Row ' + rowNum + ': Invalid date "' + rawDate + '"'); return; }
+
+        // Parse amount & entryType
+        let amount = 0;
+        let entryType = '';
+        if (typeCol && row[typeCol]) {
+          entryType = row[typeCol].trim();
+        }
+        if (amtCol && row[amtCol]) {
+          amount = parseNumber(row[amtCol]);
+          if (!entryType) entryType = 'Expense';
+        } else {
+          const debitAmt = debitCol ? parseNumber(row[debitCol]) : 0;
+          const creditAmt = creditCol ? parseNumber(row[creditCol]) : 0;
+          if (debitAmt > 0) {
+            amount = debitAmt;
+            if (!entryType) entryType = 'Expense';
+          } else if (creditAmt > 0) {
+            amount = creditAmt;
+            if (!entryType) entryType = 'Income';
+          } else {
+            errors.push('Row ' + rowNum + ': No amount found'); return;
+          }
+        }
+
+        if (isNaN(amount) || amount <= 0) { errors.push('Row ' + rowNum + ': Invalid amount'); return; }
+        if (!EntryTypes.includes(entryType)) entryType = amount > 0 && creditCol && parseNumber(row[creditCol]) > 0 ? 'Income' : 'Expense';
+
+        const person = narrCol ? (row[narrCol] || '').trim() : '';
+        transactions.push({ date, amount, entryType, person, loanStatus: '' });
+      });
+
+      // Save
+      const txns = getAllTransactions();
+      let nextId = txns.length ? Math.max(...txns.map(t => t.id)) + 1 : 1;
+      transactions.forEach(t => { t.id = nextId++; txns.push(t); });
+      saveAllTransactions(txns);
+
+      const status = document.getElementById('import-status');
+      status.style.display = 'block';
+      status.className = 'import-status import-success';
+      let msg = '✅ Successfully imported ' + transactions.length + ' transactions!';
+      if (errors.length) {
+        msg += '\n\n⚠️ ' + errors.length + ' rows skipped:\n' + errors.slice(0, 10).join('\n');
+        if (errors.length > 10) msg += '\n...and ' + (errors.length - 10) + ' more';
+      }
+      status.textContent = msg;
+      document.getElementById('import-btn').textContent = 'Import All';
+      document.getElementById('import-btn').disabled = true;
+
+      // Save raw imported data for Track Person feature
+      saveRawImportData(parsedHeaders, parsedRows);
+
+      render();
+    }
+
+    function parseNumber(val) {
+      if (!val) return 0;
+      // Remove commas, currency symbols, spaces
+      const cleaned = String(val).replace(/[₹$€,\s]/g, '').replace(/\((.+)\)/, '-$1');
+      return Math.abs(parseFloat(cleaned)) || 0;
+    }
+
+    function normalizeDate(raw) {
+      if (!raw) return '';
+      raw = raw.trim();
+      // Already YYYY-MM-DD
+      if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+      // DD/MM/YYYY or DD-MM-YYYY
+      let m = raw.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+      if (m) {
+        const day = m[1].padStart(2, '0');
+        const mon = m[2].padStart(2, '0');
+        return m[3] + '-' + mon + '-' + day;
+      }
+      // MM/DD/YYYY - try parsing
+      // DD Mon YYYY (e.g. 28 Mar 2026)
+      m = raw.match(/^(\d{1,2})\s+(\w{3,})\s+(\d{4})$/);
+      if (m) {
+        const months = {jan:'01',feb:'02',mar:'03',apr:'04',may:'05',jun:'06',jul:'07',aug:'08',sep:'09',oct:'10',nov:'11',dec:'12'};
+        const mon = months[m[2].toLowerCase().substring(0,3)];
+        if (mon) return m[3] + '-' + mon + '-' + m[1].padStart(2, '0');
+      }
+      // Try JS Date parse as fallback
+      const d = new Date(raw);
+      if (!isNaN(d.getTime())) {
+        return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+      }
+      return '';
+    }
+
+    render();
+
+    /* ---- Track Person Modal (3-step: upload → map+search → results+export) ---- */
+    let trackerFile = null;
+    let trackerHeaders = [];
+    let trackerRows = [];
+    let trackerMatches = []; // store last search results for export
+    let trackerSearchMeta = {}; // store column names for export
+
+    function openTrackerModal() {
+      document.getElementById('tracker-modal').classList.add('open');
+      resetTrackerModal();
+    }
+
+    function closeTrackerModal() {
+      document.getElementById('tracker-modal').classList.remove('open');
+    }
+
+    function resetTrackerModal() {
+      trackerFile = null;
+      trackerHeaders = [];
+      trackerRows = [];
+      trackerMatches = [];
+      trackerSearchMeta = {};
+      document.getElementById('tracker-step-1').style.display = 'block';
+      document.getElementById('tracker-step-2').style.display = 'none';
+      document.getElementById('tracker-step-3').style.display = 'none';
+      document.getElementById('tracker-next-btn').style.display = '';
+      document.getElementById('tracker-next-btn').disabled = true;
+      document.getElementById('tracker-search-btn').style.display = 'none';
+      document.getElementById('tracker-back-btn').style.display = 'none';
+      document.getElementById('tracker-export-btn').style.display = 'none';
+      document.getElementById('tracker-title').textContent = '🔍 Track Person — Upload File';
+      document.getElementById('tracker-file').value = '';
+      document.getElementById('track-search-text').value = '';
+      document.getElementById('tracker-summary').innerHTML = '';
+      document.getElementById('tracker-table').innerHTML = '';
+      document.getElementById('tracker-drop-zone').classList.remove('drop-zone-active', 'drop-zone-ready');
+      document.getElementById('tracker-drop-label').textContent = 'Drag & drop your CSV / Excel file here';
+    }
+
+    // Tracker drop zone
+    const tDropZone = document.getElementById('tracker-drop-zone');
+    const tFileInput = document.getElementById('tracker-file');
+    tDropZone.addEventListener('click', () => tFileInput.click());
+    tDropZone.addEventListener('dragover', e => { e.preventDefault(); tDropZone.classList.add('drop-zone-active'); });
+    tDropZone.addEventListener('dragleave', () => tDropZone.classList.remove('drop-zone-active'));
+    tDropZone.addEventListener('drop', e => {
+      e.preventDefault();
+      tDropZone.classList.remove('drop-zone-active');
+      if (e.dataTransfer.files.length) trackerHandleFile(e.dataTransfer.files[0]);
+    });
+    tFileInput.addEventListener('change', () => {
+      if (tFileInput.files.length) trackerHandleFile(tFileInput.files[0]);
+    });
+
+    function trackerHandleFile(file) {
+      const ext = file.name.toLowerCase().split('.').pop();
+      if (!['csv', 'xlsx', 'xls'].includes(ext)) {
+        alert('Please select a .csv, .xlsx or .xls file.');
+        return;
+      }
+      trackerFile = file;
+      document.getElementById('tracker-drop-label').textContent = '✅ ' + file.name;
+      tDropZone.classList.add('drop-zone-ready');
+      document.getElementById('tracker-next-btn').disabled = false;
+    }
+
+    function trackerGoToStep2() {
+      if (!trackerFile) return;
+      document.getElementById('tracker-next-btn').disabled = true;
+      document.getElementById('tracker-next-btn').textContent = 'Reading file...';
+
+      readFileToRows(trackerFile, (err, headers, rows) => {
+        document.getElementById('tracker-next-btn').textContent = 'Next →';
+        if (err) {
+          alert('Error reading file: ' + err);
+          document.getElementById('tracker-next-btn').disabled = false;
+          return;
+        }
+        trackerHeaders = headers;
+        trackerRows = rows;
+        populateTrackerDropdowns(headers);
+
+        // Show preview
+        const previewTable = document.getElementById('tracker-preview');
+        const previewRows = rows.slice(0, 3);
+        previewTable.innerHTML = '<thead><tr>' + headers.map(h => '<th>' + esc(h) + '</th>').join('') +
+          '</tr></thead><tbody>' +
+          previewRows.map(r => '<tr>' + headers.map(h => '<td>' + esc(r[h] || '') + '</td>').join('') + '</tr>').join('') +
+          '</tbody>';
+
+        document.getElementById('tracker-step-1').style.display = 'none';
+        document.getElementById('tracker-step-2').style.display = 'block';
+        document.getElementById('tracker-next-btn').style.display = 'none';
+        document.getElementById('tracker-search-btn').style.display = '';
+        document.getElementById('tracker-back-btn').style.display = '';
+        document.getElementById('tracker-title').textContent = '🔍 Track Person — Map Columns (' + rows.length + ' rows)';
+      });
+    }
+
+    function populateTrackerDropdowns(headers) {
+      const selIds = ['track-search-col', 'track-debit-col', 'track-credit-col'];
+      const defaultLabel = '-- Select column --';
+      selIds.forEach(id => {
+        const sel = document.getElementById(id);
+        sel.innerHTML = '';
+        const defOpt = document.createElement('option');
+        defOpt.value = '';
+        defOpt.textContent = defaultLabel;
+        sel.appendChild(defOpt);
+        headers.forEach(h => {
+          const opt = document.createElement('option');
+          opt.value = h;
+          opt.textContent = h;
+          sel.appendChild(opt);
+        });
+      });
+
+      // Auto-detect
+      const detailHints = ['details', 'narration', 'description', 'particulars', 'remarks'];
+      const debitHints = ['debit', 'withdrawal', 'dr', 'debit amount'];
+      const creditHints = ['credit', 'deposit', 'cr', 'credit amount'];
+
+      function autoMatch(hints) {
+        for (const h of headers) {
+          const lower = h.toLowerCase().trim();
+          for (const hint of hints) {
+            if (lower === hint || lower.includes(hint)) return h;
+          }
+        }
+        return '';
+      }
+
+      const d1 = autoMatch(detailHints);
+      const d2 = autoMatch(debitHints);
+      const d3 = autoMatch(creditHints);
+      if (d1) document.getElementById('track-search-col').value = d1;
+      if (d2) document.getElementById('track-debit-col').value = d2;
+      if (d3) document.getElementById('track-credit-col').value = d3;
+    }
+
+    function runTrackerSearch() {
+      const searchCol = document.getElementById('track-search-col').value;
+      const debitCol = document.getElementById('track-debit-col').value;
+      const creditCol = document.getElementById('track-credit-col').value;
+      const searchText = document.getElementById('track-search-text').value.trim();
+
+      if (!searchCol) { alert('Please select the Details / Narration column.'); return; }
+      if (!debitCol) { alert('Please select the Debit column.'); return; }
+      if (!creditCol) { alert('Please select the Credit column.'); return; }
+      if (!searchText) { alert('Please enter a person name to search.'); return; }
+
+      const needle = searchText.toLowerCase();
+      const matches = trackerRows.filter(row => {
+        const val = String(row[searchCol] || '').toLowerCase();
+        return val.includes(needle);
+      });
+
+      if (!matches.length) {
+        alert('No transactions found containing "' + searchText + '" in the ' + searchCol + ' column.');
+        return;
+      }
+
+      // Store for export
+      trackerMatches = matches;
+      trackerSearchMeta = { searchCol, debitCol, creditCol, searchText };
+
+      // Compute totals
+      let totalGiven = 0, totalReceived = 0, givenCount = 0, receivedCount = 0;
+      matches.forEach(row => {
+        const debitAmt = parseNumber(row[debitCol]);
+        const creditAmt = parseNumber(row[creditCol]);
+        if (debitAmt > 0) { totalGiven += debitAmt; givenCount++; }
+        if (creditAmt > 0) { totalReceived += creditAmt; receivedCount++; }
+      });
+      const net = totalReceived - totalGiven;
+
+      // Show Step 3
+      document.getElementById('tracker-step-2').style.display = 'none';
+      document.getElementById('tracker-step-3').style.display = 'block';
+      document.getElementById('tracker-search-btn').style.display = 'none';
+      document.getElementById('tracker-export-btn').style.display = '';
+      document.getElementById('tracker-title').textContent = '🔍 Results for "' + esc(searchText) + '" (' + matches.length + ' transactions)';
+
+      // Summary cards
+      document.getElementById('tracker-summary').innerHTML =
+        '<div class="summary-card">' +
+          '<div class="label">💸 Money Given (' + esc(debitCol) + ')</div>' +
+          '<div class="value red">' + formatCurrency(totalGiven) + '</div>' +
+          '<div class="label">' + givenCount + ' transaction' + (givenCount !== 1 ? 's' : '') + '</div>' +
+        '</div>' +
+        '<div class="summary-card">' +
+          '<div class="label">💰 Money Received (' + esc(creditCol) + ')</div>' +
+          '<div class="value green">' + formatCurrency(totalReceived) + '</div>' +
+          '<div class="label">' + receivedCount + ' transaction' + (receivedCount !== 1 ? 's' : '') + '</div>' +
+        '</div>' +
+        '<div class="summary-card">' +
+          '<div class="label">📊 Net Balance</div>' +
+          '<div class="value ' + (net >= 0 ? 'green' : 'red') + '">' + (net >= 0 ? '+' : '') + formatCurrency(net) + '</div>' +
+          '<div class="label">' + (net >= 0 ? 'They owe you' : 'You owe them') + '</div>' +
+        '</div>';
+
+      // Auto-detect date column
+      const dateHints = ['date', 'txn date', 'transaction date', 'value date'];
+      let dateCol = '';
+      for (const h of trackerHeaders) {
+        const lower = h.toLowerCase().trim();
+        for (const hint of dateHints) {
+          if (lower === hint || lower.includes(hint)) { dateCol = h; break; }
+        }
+        if (dateCol) break;
+      }
+
+      // Build results table
+      const table = document.getElementById('tracker-table');
+      let html = '<thead><tr>';
+      if (dateCol) html += '<th>Date</th>';
+      html += '<th>' + esc(searchCol) + '</th><th>' + esc(debitCol) + '</th><th>' + esc(creditCol) + '</th><th>Direction</th></tr></thead><tbody>';
+
+      matches.forEach(row => {
+        const debitAmt = parseNumber(row[debitCol]);
+        const creditAmt = parseNumber(row[creditCol]);
+        const isGiven = debitAmt > 0;
+        const isReceived = creditAmt > 0;
+        const dir = isGiven ? '⬆️ Given' : (isReceived ? '⬇️ Received' : '—');
+        const dirColor = isGiven ? '#f87171' : (isReceived ? '#4ade80' : '#a0a0b8');
+        const detail = esc(String(row[searchCol] || ''));
+
+        html += '<tr>';
+        if (dateCol) html += '<td>' + esc(String(row[dateCol] || '')) + '</td>';
+        html += '<td class="tracker-detail-cell" title="' + detail + '">' + detail + '</td>';
+        html += '<td style="color:#f87171;font-weight:600;">' + (debitAmt > 0 ? formatCurrency(debitAmt) : '') + '</td>';
+        html += '<td style="color:#4ade80;font-weight:600;">' + (creditAmt > 0 ? formatCurrency(creditAmt) : '') + '</td>';
+        html += '<td style="color:' + dirColor + ';font-weight:600;">' + dir + '</td>';
+        html += '</tr>';
+      });
+
+      html += '</tbody>';
+      table.innerHTML = html;
+    }
+
+    function trackerGoBack() {
+      const step3 = document.getElementById('tracker-step-3');
+      const step2 = document.getElementById('tracker-step-2');
+      const step1 = document.getElementById('tracker-step-1');
+
+      if (step3.style.display !== 'none') {
+        // Go back from results to column mapping
+        step3.style.display = 'none';
+        step2.style.display = 'block';
+        document.getElementById('tracker-search-btn').style.display = '';
+        document.getElementById('tracker-export-btn').style.display = 'none';
+        document.getElementById('tracker-title').textContent = '🔍 Track Person — Map Columns (' + trackerRows.length + ' rows)';
+      } else if (step2.style.display !== 'none') {
+        // Go back from column mapping to file upload
+        step2.style.display = 'none';
+        step1.style.display = 'block';
+        document.getElementById('tracker-next-btn').style.display = '';
+        document.getElementById('tracker-next-btn').disabled = false;
+        document.getElementById('tracker-search-btn').style.display = 'none';
+        document.getElementById('tracker-back-btn').style.display = 'none';
+        document.getElementById('tracker-title').textContent = '🔍 Track Person — Upload File';
+      }
+    }
+
+    function exportTrackerResults() {
+      if (!trackerMatches.length) { alert('No results to export.'); return; }
+      const { searchCol, debitCol, creditCol, searchText } = trackerSearchMeta;
+
+      // Auto-detect date column
+      const dateHints = ['date', 'txn date', 'transaction date', 'value date'];
+      let dateCol2 = '';
+      for (const h of trackerHeaders) {
+        const lower = h.toLowerCase().trim();
+        for (const hint of dateHints) {
+          if (lower === hint || lower.includes(hint)) { dateCol2 = h; break; }
+        }
+        if (dateCol2) break;
+      }
+
+      // Build CSV
+      const csvHeaders = [];
+      if (dateCol2) csvHeaders.push('Date');
+      csvHeaders.push(searchCol, debitCol, creditCol, 'Direction');
+      const csvRows = [csvHeaders.join(',')];
+
+      let totalGiven = 0, totalReceived = 0;
+      trackerMatches.forEach(row => {
+        const debitAmt = parseNumber(row[debitCol]);
+        const creditAmt = parseNumber(row[creditCol]);
+        if (debitAmt > 0) totalGiven += debitAmt;
+        if (creditAmt > 0) totalReceived += creditAmt;
+        const dir = debitAmt > 0 ? 'Given' : (creditAmt > 0 ? 'Received' : 'Other');
+        const cols = [];
+        if (dateCol2) cols.push(csvEscape(row[dateCol2] || ''));
+        cols.push(csvEscape(row[searchCol] || ''));
+        cols.push(debitAmt > 0 ? debitAmt : '');
+        cols.push(creditAmt > 0 ? creditAmt : '');
+        cols.push(dir);
+        csvRows.push(cols.join(','));
+      });
+
+      // Add summary at bottom
+      const net = totalReceived - totalGiven;
+      csvRows.push('');
+      csvRows.push('SUMMARY');
+      csvRows.push('Total Given (Debit),' + totalGiven);
+      csvRows.push('Total Received (Credit),' + totalReceived);
+      csvRows.push('Net Balance,' + net);
+      csvRows.push(net >= 0 ? 'They owe you' : 'You owe them');
+
+      const filename = 'track_' + searchText.replace(/[^a-zA-Z0-9]/g, '_') + '_results.csv';
+      downloadCSV(csvRows.join('\n'), filename);
+    }
+
+    /* ---- Filter by Amount Modal (3-step: upload → column+amount → results+export) ---- */
+    let filterFileRef = null;
+    let filterHeaders = [];
+    let filterRows = [];
+    let filterMatches = [];
+    let filterMeta = {};
+
+    function openFilterModal() {
+      document.getElementById('filter-modal').classList.add('open');
+      resetFilterModal();
+    }
+
+    function closeFilterModal() {
+      document.getElementById('filter-modal').classList.remove('open');
+    }
+
+    function resetFilterModal() {
+      filterFileRef = null;
+      filterHeaders = [];
+      filterRows = [];
+      filterMatches = [];
+      filterMeta = {};
+      document.getElementById('filter-step-1').style.display = 'block';
+      document.getElementById('filter-step-2').style.display = 'none';
+      document.getElementById('filter-step-3').style.display = 'none';
+      document.getElementById('filter-next-btn').style.display = '';
+      document.getElementById('filter-next-btn').disabled = true;
+      document.getElementById('filter-search-btn').style.display = 'none';
+      document.getElementById('filter-back-btn').style.display = 'none';
+      document.getElementById('filter-export-btn').style.display = 'none';
+      document.getElementById('filter-title').textContent = '💰 Filter by Amount — Upload File';
+      document.getElementById('filter-file').value = '';
+      document.getElementById('filter-min-amount').value = '';
+      document.getElementById('filter-summary').innerHTML = '';
+      document.getElementById('filter-table').innerHTML = '';
+      document.getElementById('filter-drop-zone').classList.remove('drop-zone-active', 'drop-zone-ready');
+      document.getElementById('filter-drop-label').textContent = 'Drag & drop your CSV / Excel file here';
+    }
+
+    // Filter drop zone
+    const fDropZone = document.getElementById('filter-drop-zone');
+    const fFileInput = document.getElementById('filter-file');
+    fDropZone.addEventListener('click', () => fFileInput.click());
+    fDropZone.addEventListener('dragover', e => { e.preventDefault(); fDropZone.classList.add('drop-zone-active'); });
+    fDropZone.addEventListener('dragleave', () => fDropZone.classList.remove('drop-zone-active'));
+    fDropZone.addEventListener('drop', e => {
+      e.preventDefault();
+      fDropZone.classList.remove('drop-zone-active');
+      if (e.dataTransfer.files.length) filterHandleFile(e.dataTransfer.files[0]);
+    });
+    fFileInput.addEventListener('change', () => {
+      if (fFileInput.files.length) filterHandleFile(fFileInput.files[0]);
+    });
+
+    function filterHandleFile(file) {
+      const ext = file.name.toLowerCase().split('.').pop();
+      if (!['csv', 'xlsx', 'xls'].includes(ext)) {
+        alert('Please select a .csv, .xlsx or .xls file.');
+        return;
+      }
+      filterFileRef = file;
+      document.getElementById('filter-drop-label').textContent = '✅ ' + file.name;
+      fDropZone.classList.add('drop-zone-ready');
+      document.getElementById('filter-next-btn').disabled = false;
+    }
+
+    function filterGoToStep2() {
+      if (!filterFileRef) return;
+      document.getElementById('filter-next-btn').disabled = true;
+      document.getElementById('filter-next-btn').textContent = 'Reading file...';
+
+      readFileToRows(filterFileRef, (err, headers, rows) => {
+        document.getElementById('filter-next-btn').textContent = 'Next →';
+        if (err) {
+          alert('Error reading file: ' + err);
+          document.getElementById('filter-next-btn').disabled = false;
+          return;
+        }
+        filterHeaders = headers;
+        filterRows = rows;
+
+        // Populate column dropdown
+        const sel = document.getElementById('filter-col');
+        sel.innerHTML = '';
+        const defOpt = document.createElement('option');
+        defOpt.value = ''; defOpt.textContent = '-- Select column --';
+        sel.appendChild(defOpt);
+        headers.forEach(h => {
+          const opt = document.createElement('option');
+          opt.value = h; opt.textContent = h;
+          sel.appendChild(opt);
+        });
+        // Auto-detect amount/debit/credit columns
+        const amtHints = ['amount', 'debit', 'credit', 'withdrawal', 'deposit', 'txn amount'];
+        for (const h of headers) {
+          const lower = h.toLowerCase().trim();
+          for (const hint of amtHints) {
+            if (lower === hint || lower.includes(hint)) { sel.value = h; break; }
+          }
+          if (sel.value) break;
+        }
+
+        // Preview
+        const previewTable = document.getElementById('filter-preview');
+        const previewRows = rows.slice(0, 3);
+        previewTable.innerHTML = '<thead><tr>' + headers.map(h => '<th>' + esc(h) + '</th>').join('') +
+          '</tr></thead><tbody>' +
+          previewRows.map(r => '<tr>' + headers.map(h => '<td>' + esc(r[h] || '') + '</td>').join('') + '</tr>').join('') +
+          '</tbody>';
+
+        document.getElementById('filter-step-1').style.display = 'none';
+        document.getElementById('filter-step-2').style.display = 'block';
+        document.getElementById('filter-next-btn').style.display = 'none';
+        document.getElementById('filter-search-btn').style.display = '';
+        document.getElementById('filter-back-btn').style.display = '';
+        document.getElementById('filter-title').textContent = '💰 Filter by Amount — Set Criteria (' + rows.length + ' rows)';
+      });
+    }
+
+    function runFilter() {
+      const col = document.getElementById('filter-col').value;
+      const minAmt = parseFloat(document.getElementById('filter-min-amount').value);
+
+      if (!col) { alert('Please select the amount column.'); return; }
+      if (isNaN(minAmt) || minAmt < 0) { alert('Please enter a valid minimum amount.'); return; }
+
+      const matches = filterRows.filter(row => {
+        const amt = parseNumber(row[col]);
+        return amt > minAmt;
+      });
+
+      if (!matches.length) {
+        alert('No transactions found with amount greater than ' + formatCurrency(minAmt) + ' in the ' + col + ' column.');
+        return;
+      }
+
+      filterMatches = matches;
+      filterMeta = { col, minAmt };
+
+      // Compute stats
+      let total = 0, max = 0, min = Infinity;
+      matches.forEach(row => {
+        const amt = parseNumber(row[col]);
+        total += amt;
+        if (amt > max) max = amt;
+        if (amt < min) min = amt;
+      });
+
+      // Show Step 3
+      document.getElementById('filter-step-2').style.display = 'none';
+      document.getElementById('filter-step-3').style.display = 'block';
+      document.getElementById('filter-search-btn').style.display = 'none';
+      document.getElementById('filter-export-btn').style.display = '';
+      document.getElementById('filter-title').textContent = '💰 ' + matches.length + ' transactions above ' + formatCurrency(minAmt);
+
+      // Summary
+      document.getElementById('filter-summary').innerHTML =
+        '<div class="summary-card">' +
+          '<div class="label">Transactions Found</div>' +
+          '<div class="value blue">' + matches.length + '</div>' +
+        '</div>' +
+        '<div class="summary-card">' +
+          '<div class="label">Total Amount</div>' +
+          '<div class="value red">' + formatCurrency(total) + '</div>' +
+        '</div>' +
+        '<div class="summary-card">' +
+          '<div class="label">Highest / Lowest</div>' +
+          '<div class="value purple">' + formatCurrency(max) + '</div>' +
+          '<div class="label">' + formatCurrency(min) + '</div>' +
+        '</div>';
+
+      // Auto-detect date column
+      const dateHints = ['date', 'txn date', 'transaction date', 'value date'];
+      let dateCol = '';
+      for (const h of filterHeaders) {
+        const lower = h.toLowerCase().trim();
+        for (const hint of dateHints) {
+          if (lower === hint || lower.includes(hint)) { dateCol = h; break; }
+        }
+        if (dateCol) break;
+      }
+
+      // Auto-detect details column
+      const detailHints = ['details', 'narration', 'description', 'particulars'];
+      let detailCol = '';
+      for (const h of filterHeaders) {
+        const lower = h.toLowerCase().trim();
+        for (const hint of detailHints) {
+          if (lower === hint || lower.includes(hint)) { detailCol = h; break; }
+        }
+        if (detailCol) break;
+      }
+
+      // Build table
+      const table = document.getElementById('filter-table');
+      let html = '<thead><tr>';
+      if (dateCol) html += '<th>Date</th>';
+      if (detailCol) html += '<th>' + esc(detailCol) + '</th>';
+      html += '<th>' + esc(col) + '</th></tr></thead><tbody>';
+
+      matches.forEach(row => {
+        const amt = parseNumber(row[col]);
+        html += '<tr>';
+        if (dateCol) html += '<td>' + esc(String(row[dateCol] || '')) + '</td>';
+        if (detailCol) html += '<td class="tracker-detail-cell" title="' + esc(String(row[detailCol] || '')) + '">' + esc(String(row[detailCol] || '')) + '</td>';
+        html += '<td style="font-weight:600;color:#f87171;">' + formatCurrency(amt) + '</td>';
+        html += '</tr>';
+      });
+
+      html += '</tbody>';
+      table.innerHTML = html;
+    }
+
+    function filterGoBack() {
+      const step3 = document.getElementById('filter-step-3');
+      const step2 = document.getElementById('filter-step-2');
+
+      if (step3.style.display !== 'none') {
+        step3.style.display = 'none';
+        step2.style.display = 'block';
+        document.getElementById('filter-search-btn').style.display = '';
+        document.getElementById('filter-export-btn').style.display = 'none';
+        document.getElementById('filter-title').textContent = '💰 Filter by Amount — Set Criteria (' + filterRows.length + ' rows)';
+      } else {
+        step2.style.display = 'none';
+        document.getElementById('filter-step-1').style.display = 'block';
+        document.getElementById('filter-next-btn').style.display = '';
+        document.getElementById('filter-next-btn').disabled = false;
+        document.getElementById('filter-search-btn').style.display = 'none';
+        document.getElementById('filter-back-btn').style.display = 'none';
+        document.getElementById('filter-title').textContent = '💰 Filter by Amount — Upload File';
+      }
+    }
+
+    function exportFilterResults() {
+      if (!filterMatches.length) { alert('No results to export.'); return; }
+      const { col, minAmt } = filterMeta;
+
+      // Auto-detect date & details columns
+      const dateHints = ['date', 'txn date', 'transaction date', 'value date'];
+      let dateCol = '';
+      for (const h of filterHeaders) {
+        const lower = h.toLowerCase().trim();
+        for (const hint of dateHints) {
+          if (lower === hint || lower.includes(hint)) { dateCol = h; break; }
+        }
+        if (dateCol) break;
+      }
+      const detailHints = ['details', 'narration', 'description', 'particulars'];
+      let detailCol = '';
+      for (const h of filterHeaders) {
+        const lower = h.toLowerCase().trim();
+        for (const hint of detailHints) {
+          if (lower === hint || lower.includes(hint)) { detailCol = h; break; }
+        }
+        if (detailCol) break;
+      }
+
+      const csvHeaders = [];
+      if (dateCol) csvHeaders.push('Date');
+      if (detailCol) csvHeaders.push(detailCol);
+      csvHeaders.push(col);
+      const csvRows = [csvHeaders.join(',')];
+
+      let total = 0;
+      filterMatches.forEach(row => {
+        const amt = parseNumber(row[col]);
+        total += amt;
+        const cols = [];
+        if (dateCol) cols.push(csvEscape(row[dateCol] || ''));
+        if (detailCol) cols.push(csvEscape(row[detailCol] || ''));
+        cols.push(amt);
+        csvRows.push(cols.join(','));
+      });
+
+      csvRows.push('');
+      csvRows.push('SUMMARY');
+      csvRows.push('Filter,Transactions above ' + minAmt);
+      csvRows.push('Total Transactions,' + filterMatches.length);
+      csvRows.push('Total Amount,' + total);
+
+      downloadCSV(csvRows.join('\n'), 'filter_above_' + minAmt + '_results.csv');
+    }
+  </script>
+</body>
+</html>

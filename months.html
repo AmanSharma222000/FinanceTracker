@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Month Wise Data — Finance Tracker</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="navbar" id="navbar"></header>
+
+  <div class="container">
+    <div class="page-header">
+      <h2>Month Wise Data</h2>
+    </div>
+
+    <div id="month-grid" class="month-grid"></div>
+    <div id="empty" class="empty-state" style="display:none;">No transactions recorded yet. Add some on the <a href="transactions.html" style="color:#7c5cfc;">Transactions</a> page.</div>
+  </div>
+
+  <script src="js/app.js"></script>
+  <script>
+    renderNavbar('Month Wise');
+
+    function render() {
+      const months = getUniqueMonths();
+      const grid = document.getElementById('month-grid');
+      const empty = document.getElementById('empty');
+      if (!months.length) { grid.innerHTML = ''; empty.style.display = 'block'; return; }
+      empty.style.display = 'none';
+
+      grid.innerHTML = months.map(m => {
+        const summary = getMonthSummary(m);
+        const txnCount = getTransactionsForMonth(m).length;
+        return `
+          <a href="month.html?month=${encodeURIComponent(m)}" class="month-card">
+            <h3>${esc(m)}</h3>
+            <p>${txnCount} transaction${txnCount !== 1 ? 's' : ''}</p>
+            <p style="margin-top:6px;color:#4ade80;">Income: ${formatCurrency(summary.income)}</p>
+            <p style="color:#f87171;">Expenses: ${formatCurrency(summary.expense + summary.emi)}</p>
+          </a>`;
+      }).join('');
+    }
+
+    render();
+  </script>
+</body>
+</html>

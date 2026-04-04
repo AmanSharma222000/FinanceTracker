@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Loans — Finance Tracker</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="navbar" id="navbar"></header>
+
+  <div class="container">
+    <div class="page-header">
+      <h2>Loans Overview</h2>
+    </div>
+
+    <!-- Summary -->
+    <div class="summary-grid" id="loan-summary"></div>
+
+    <!-- Loans Given (others owe me) -->
+    <h3 class="section-title">Loans Given (Others Owe You)</h3>
+    <div id="given-section"></div>
+
+    <!-- Loans Taken (I owe others) -->
+    <h3 class="section-title">Loans Taken (You Owe Others)</h3>
+    <div id="taken-section"></div>
+
+    <div id="empty" class="empty-state" style="display:none;">No loan transactions recorded yet.</div>
+  </div>
+
+  <script src="js/app.js"></script>
+  <script>
+    renderNavbar('Loans');
+
+    function render() {
+      const { loansGiven, loansTaken } = getPendingLoans();
+      const empty = document.getElementById('empty');
+
+      if (!loansGiven.length && !loansTaken.length) {
+        empty.style.display = 'block';
+        return;
+      }
+      empty.style.display = 'none';
+
+      // Summary
+      const totalGivenPending = loansGiven.reduce((s, l) => s + Math.max(0, l.pending), 0);
+      const totalTakenPending = loansTaken.reduce((s, l) => s + Math.max(0, l.pending), 0);
+      document.getElementById('loan-summary').innerHTML = `
+        <div class="summary-card"><div class="label">Total Given (Pending)</div><div class="value blue">${formatCurrency(totalGivenPending)}</div></div>
+        <div class="summary-card"><div class="label">Total Taken (Pending)</div><div class="value purple">${formatCurrency(totalTakenPending)}</div></div>
+        <div class="summary-card"><div class="label">Net Position</div><div class="value ${totalGivenPending - totalTakenPending >= 0 ? 'green' : 'red'}">${formatCurrency(totalGivenPending - totalTakenPending)}</div></div>
+      `;
+
+      // Loans Given table
+      const givenSection = document.getElementById('given-section');
+      if (loansGiven.length) {
+        givenSection.innerHTML = `
+          <div class="table-wrap"><table>
+            <thead><tr><th>Person</th><th>Total Given</th><th>Received Back</th><th>Pending</th><th>Status</th></tr></thead>
+            <tbody>${loansGiven.map(l => `
+              <tr>
+                <td>${esc(l.person)}</td>
+                <td>${formatCurrency(l.total)}</td>
+                <td>${formatCurrency(l.settled)}</td>
+                <td><strong>${formatCurrency(Math.max(0, l.pending))}</strong></td>
+                <td><span class="badge ${loanStatusBadge(l.status)}">${l.status}</span></td>
+              </tr>`).join('')}
+            </tbody>
+          </table></div>`;
+      } else {
+        givenSection.innerHTML = '<p class="empty-state">No loans given.</p>';
+      }
+
+      // Loans Taken table
+      const takenSection = document.getElementById('taken-section');
+      if (loansTaken.length) {
+        takenSection.innerHTML = `
+          <div class="table-wrap"><table>
+            <thead><tr><th>Person</th><th>Total Taken</th><th>Repaid</th><th>Pending</th><th>Status</th></tr></thead>
+            <tbody>${loansTaken.map(l => `
+              <tr>
+                <td>${esc(l.person)}</td>
+                <td>${formatCurrency(l.total)}</td>
+                <td>${formatCurrency(l.settled)}</td>
+                <td><strong>${formatCurrency(Math.max(0, l.pending))}</strong></td>
+                <td><span class="badge ${loanStatusBadge(l.status)}">${l.status}</span></td>
+              </tr>`).join('')}
+            </tbody>
+          </table></div>`;
+      } else {
+        takenSection.innerHTML = '<p class="empty-state">No loans taken.</p>';
+      }
+    }
+
+    render();
+  </script>
+</body>
+</html>
