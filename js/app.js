@@ -1,7 +1,9 @@
-/* ===== Finance Tracker — Data Layer (localStorage) ===== */
+/* ===== Finance Tracker — Data Layer (localStorage + Server Sync) ===== */
 
+const API_BASE = 'http://localhost:5000';
 const DB_KEY = 'finance_tracker_transactions';
 const RAW_IMPORT_KEY = 'finance_tracker_raw_import';
+const BUDGET_KEY = 'finance_tracker_budgets';
 
 const EntryTypes = [
   'Income',
@@ -13,6 +15,161 @@ const EntryTypes = [
   'Loan Received Back',
 ];
 
+/* ---------- Debug Logger ---------- */
+
+const _debugLogs = [];
+const _DEBUG_MAX = 50;
+
+function debugLog(type, msg) {
+  const entry = { time: new Date().toLocaleTimeString(), type, msg };
+  _debugLogs.push(entry);
+  if (_debugLogs.length > _DEBUG_MAX) _debugLogs.shift();
+  console.log(`[${entry.type}] ${entry.msg}`);
+  _updateDebugPanel();
+}
+
+function _updateDebugPanel() {
+  const panel = document.getElementById('debug-panel-body');
+  if (!panel) return;
+  panel.innerHTML = _debugLogs.slice().reverse().map(e => {
+    const color = e.type === 'ERROR' ? '#f87171' : e.type === 'SYNC' ? '#60a5fa' : e.type === 'AUTH' ? '#c084fc' : '#4ade80';
+    return `<div style="font-size:.78rem;padding:3px 0;border-bottom:1px solid #222238;color:${color};"><span style="color:#6a6a88;">${e.time}</span> <strong>[${e.type}]</strong> ${e.msg}</div>`;
+  }).join('');
+}
+
+function createDebugPanel() {
+  if (document.getElementById('debug-toggle')) return;
+  const toggle = document.createElement('button');
+  toggle.id = 'debug-toggle';
+  toggle.textContent = '🐛';
+  toggle.title = 'Toggle Debug Panel';
+  toggle.style.cssText = 'position:fixed;bottom:16px;right:16px;z-index:9999;width:44px;height:44px;border-radius:50%;border:2px solid #3a3a55;background:#1e1e30;color:#fff;font-size:1.3rem;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,.4);';
+  toggle.onclick = () => {
+    const p = document.getElementById('debug-panel');
+    p.style.display = p.style.display === 'none' ? 'block' : 'none';
+  };
+  document.body.appendChild(toggle);
+
+  const panel = document.createElement('div');
+  panel.id = 'debug-panel';
+  panel.style.cssText = 'display:none;position:fixed;bottom:70px;right:16px;z-index:9998;width:400px;max-height:300px;background:#161625;border:1px solid #2a2a3d;border-radius:12px;overflow:hidden;box-shadow:0 8px 32px rgba(0,0,0,.5);';
+  panel.innerHTML = '<div style="padding:10px 16px;background:#1c1c30;font-size:.85rem;font-weight:600;color:#7c5cfc;display:flex;justify-content:space-between;align-items:center;">Debug Console <button onclick="document.getElementById(\'debug-panel-body\').innerHTML=\'\'" style="background:none;border:1px solid #3a3a55;color:#8888a8;padding:2px 8px;border-radius:4px;cursor:pointer;font-size:.75rem;">Clear</button></div><div id="debug-panel-body" style="padding:8px 12px;overflow-y:auto;max-height:250px;font-family:monospace;"></div>';
+  document.body.appendChild(panel);
+}
+
+/* ---------- Auth helpers ---------- */
+
+function getAuthToken() {
+  return localStorage.getItem('ft_token');
+}
+
+function getAuthUser() {
+  try { return JSON.parse(localStorage.getItem('ft_user')); }
+  catch { return null; }
+}
+
+function isLoggedIn() {
+  return !!getAuthToken();
+}
+
+function requireAuth() {
+  // Auth is OPTIONAL — app works offline without login
+  // Returns true always so pages load even without auth
+  if (!isLoggedIn()) {
+    debugLog('AUTH', 'Not logged in — running in offline/local mode');
+  } else {
+    const user = getAuthUser();
+    debugLog('AUTH', 'Logged in as: ' + (user ? user.username : 'unknown'));
+  }
+  return true;
+}
+
+function logout() {
+  debugLog('AUTH', 'Logging out...');
+  localStorage.removeItem('ft_token');
+  localStorage.removeItem('ft_user');
+  localStorage.removeItem(DB_KEY);
+  localStorage.removeItem(RAW_IMPORT_KEY);
+  localStorage.removeItem(BUDGET_KEY);
+  window.location.href = 'login.html';
+}
+
+/* ---------- Server sync (fire-and-forget, with timeout) ---------- */
+
+function syncTransactionsToServer() {
+  const token = getAuthToken();
+  if (!token) return;
+  debugLog('SYNC', 'Pushing transactions to server...');
+  const txns = getAllTransactions();
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5000);
+  fetch(API_BASE + '/api/transactions/sync', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+    body: JSON.stringify({ transactions: txns }),
+    signal: controller.signal
+  })
+  .then(res => {
+    clearTimeout(timeout);
+    debugLog('SYNC', res.ok ? '✅ Transactions synced (' + txns.length + ')' : '⚠️ Sync failed: HTTP ' + res.status);
+  })
+  .catch(err => {
+    clearTimeout(timeout);
+    debugLog('SYNC', '❌ Sync error: ' + (err.name === 'AbortError' ? 'timeout (server unreachable)' : err.message));
+  });
+}
+
+function syncBudgetsToServer() {
+  const token = getAuthToken();
+  if (!token) return;
+  debugLog('SYNC', 'Pushing budgets to server...');
+  const raw = localStorage.getItem(BUDGET_KEY);
+  const budgets = raw ? JSON.parse(raw) : {};
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5000);
+  fetch(API_BASE + '/api/budgets/sync', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+    body: JSON.stringify({ budgets }),
+    signal: controller.signal
+  })
+  .then(res => {
+    clearTimeout(timeout);
+    debugLog('SYNC', res.ok ? '✅ Budgets synced' : '⚠️ Budget sync failed: HTTP ' + res.status);
+  })
+  .catch(err => {
+    clearTimeout(timeout);
+    debugLog('SYNC', '❌ Budget sync error: ' + (err.name === 'AbortError' ? 'timeout' : err.message));
+  });
+}
+
+async function pullAllDataFromServer() {
+  const token = getAuthToken();
+  if (!token) return;
+  debugLog('SYNC', 'Pulling data from server...');
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5000);
+    const [txnRes, budgetRes] = await Promise.all([
+      fetch(API_BASE + '/api/transactions', { headers: { 'Authorization': 'Bearer ' + token }, signal: controller.signal }),
+      fetch(API_BASE + '/api/budgets', { headers: { 'Authorization': 'Bearer ' + token }, signal: controller.signal })
+    ]);
+    clearTimeout(timeout);
+    if (txnRes.ok) {
+      const txns = await txnRes.json();
+      localStorage.setItem(DB_KEY, JSON.stringify(txns));
+      debugLog('SYNC', '✅ Pulled ' + txns.length + ' transactions');
+    }
+    if (budgetRes.ok) {
+      const budgets = await budgetRes.json();
+      localStorage.setItem(BUDGET_KEY, JSON.stringify(budgets));
+      debugLog('SYNC', '✅ Pulled budgets');
+    }
+  } catch (err) {
+    debugLog('SYNC', '❌ Pull failed: ' + (err.name === 'AbortError' ? 'timeout (server unreachable)' : err.message));
+  }
+}
+
 /* ---------- CRUD helpers ---------- */
 
 function getAllTransactions() {
@@ -22,6 +179,8 @@ function getAllTransactions() {
 
 function saveAllTransactions(txns) {
   localStorage.setItem(DB_KEY, JSON.stringify(txns));
+  debugLog('DATA', 'Saved ' + txns.length + ' transactions to localStorage');
+  syncTransactionsToServer();
 }
 
 function getRawImportData() {
@@ -37,6 +196,7 @@ function addTransaction(txn) {
   const txns = getAllTransactions();
   txn.id = txns.length ? Math.max(...txns.map(t => t.id)) + 1 : 1;
   txns.push(txn);
+  debugLog('DATA', 'Adding transaction #' + txn.id + ': ' + txn.entryType + ' ₹' + txn.amount);
   saveAllTransactions(txns);
   return txn;
 }
@@ -51,6 +211,7 @@ function updateTransaction(id, updates) {
 }
 
 function deleteTransaction(id) {
+  debugLog('DATA', 'Deleting transaction #' + id);
   const txns = getAllTransactions().filter(t => t.id !== id);
   saveAllTransactions(txns);
 }
@@ -195,6 +356,8 @@ function loanStatusBadge(status) {
 function renderNavbar(activePage) {
   const nav = document.getElementById('navbar');
   if (!nav) return;
+  const user = getAuthUser();
+  const loggedIn = isLoggedIn();
   const pages = [
     { name: 'Home', href: 'index.html' },
     { name: 'Transactions', href: 'transactions.html' },
@@ -205,7 +368,16 @@ function renderNavbar(activePage) {
     <span class="logo">💰 Finance Tracker</span>
     <nav>${pages.map(p =>
       `<a href="${p.href}" class="${p.name === activePage ? 'active' : ''}">${p.name}</a>`
-    ).join('')}</nav>`;
+    ).join('')}</nav>
+    <div class="nav-user">
+      ${loggedIn && user ? '<span class="nav-username">👤 ' + esc(user.username) + '</span>' : ''}
+      ${loggedIn
+        ? '<button class="btn btn-outline btn-sm" onclick="logout()" title="Sign out">Logout</button>'
+        : '<a href="login.html" class="btn btn-primary btn-sm">Login</a>'}
+    </div>`;
+  // Init debug panel
+  createDebugPanel();
+  debugLog('APP', activePage + ' page loaded');
 }
 
 /* ---------- Sanitize helper ---------- */

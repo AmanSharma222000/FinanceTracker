@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Login — Finance Tracker</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div class="login-container">
+    <div class="login-card">
+      <div class="login-logo">💰</div>
+      <h1>Finance Tracker</h1>
+      <p class="login-subtitle">Sign in to access your data from anywhere</p>
+
+      <div class="login-tabs">
+        <button class="login-tab active" id="tab-login" onclick="switchTab('login')">Sign In</button>
+        <button class="login-tab" id="tab-register" onclick="switchTab('register')">Create Account</button>
+      </div>
+
+      <!-- Login Form -->
+      <form id="login-form" onsubmit="handleLogin(event)">
+        <div class="form-group">
+          <label for="login-username">Username</label>
+          <input type="text" id="login-username" placeholder="Enter username" required minlength="3" autocomplete="username">
+        </div>
+        <div class="form-group">
+          <label for="login-password">Password</label>
+          <input type="password" id="login-password" placeholder="Enter password" required minlength="6" autocomplete="current-password">
+        </div>
+        <div id="login-error" class="login-error" style="display:none;"></div>
+        <button type="submit" class="btn btn-primary login-btn" id="login-btn">Sign In</button>
+      </form>
+
+      <!-- Register Form -->
+      <form id="register-form" style="display:none;" onsubmit="handleRegister(event)">
+        <div class="form-group">
+          <label for="reg-username">Username</label>
+          <input type="text" id="reg-username" placeholder="Choose a username" required minlength="3" autocomplete="username">
+        </div>
+        <div class="form-group">
+          <label for="reg-password">Password</label>
+          <input type="password" id="reg-password" placeholder="Choose a password (min 6 chars)" required minlength="6" autocomplete="new-password">
+        </div>
+        <div class="form-group">
+          <label for="reg-password2">Confirm Password</label>
+          <input type="password" id="reg-password2" placeholder="Confirm password" required minlength="6" autocomplete="new-password">
+        </div>
+        <div id="register-error" class="login-error" style="display:none;"></div>
+        <div id="register-success" class="login-success" style="display:none;"></div>
+        <button type="submit" class="btn btn-primary login-btn" id="register-btn">Create Account</button>
+      </form>
+
+      <div class="login-footer">
+        <p>Your data syncs across all your devices automatically.</p>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/app.js"></script>
+  <script>
+    const API = typeof API_BASE !== 'undefined' ? API_BASE : 'http://localhost:5000';
+
+    // If already logged in, redirect
+    if (localStorage.getItem('ft_token')) {
+      window.location.href = 'index.html';
+    }
+
+    function switchTab(tab) {
+      document.getElementById('login-form').style.display = tab === 'login' ? 'block' : 'none';
+      document.getElementById('register-form').style.display = tab === 'register' ? 'block' : 'none';
+      document.getElementById('tab-login').classList.toggle('active', tab === 'login');
+      document.getElementById('tab-register').classList.toggle('active', tab === 'register');
+      // Clear errors
+      document.getElementById('login-error').style.display = 'none';
+      document.getElementById('register-error').style.display = 'none';
+      document.getElementById('register-success').style.display = 'none';
+    }
+
+    async function handleLogin(e) {
+      e.preventDefault();
+      const username = document.getElementById('login-username').value.trim();
+      const password = document.getElementById('login-password').value;
+      const errorEl = document.getElementById('login-error');
+      const btn = document.getElementById('login-btn');
+
+      errorEl.style.display = 'none';
+      btn.disabled = true;
+      btn.textContent = 'Signing in...';
+
+      try {
+        const res = await fetch(API + '/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username, password })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          errorEl.textContent = data.error || 'Login failed';
+          errorEl.style.display = 'block';
+          btn.disabled = false;
+          btn.textContent = 'Sign In';
+          return;
+        }
+        // Save token and user info
+        localStorage.setItem('ft_token', data.token);
+        localStorage.setItem('ft_user', JSON.stringify(data.user));
+
+        // Pull data from server
+        await pullDataFromServer(data.token);
+
+        window.location.href = 'index.html';
+      } catch (err) {
+        errorEl.textContent = 'Cannot connect to server. Make sure the backend is running.';
+        errorEl.style.display = 'block';
+        btn.disabled = false;
+        btn.textContent = 'Sign In';
+      }
+    }
+
+    async function handleRegister(e) {
+      e.preventDefault();
+      const username = document.getElementById('reg-username').value.trim();
+      const password = document.getElementById('reg-password').value;
+      const password2 = document.getElementById('reg-password2').value;
+      const errorEl = document.getElementById('register-error');
+      const successEl = document.getElementById('register-success');
+      const btn = document.getElementById('register-btn');
+
+      errorEl.style.display = 'none';
+      successEl.style.display = 'none';
+
+      if (password !== password2) {
+        errorEl.textContent = 'Passwords do not match';
+        errorEl.style.display = 'block';
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = 'Creating account...';
+
+      try {
+        const res = await fetch(API + '/api/auth/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username, password })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          errorEl.textContent = data.error || 'Registration failed';
+          errorEl.style.display = 'block';
+          btn.disabled = false;
+          btn.textContent = 'Create Account';
+          return;
+        }
+        // Auto-login after registration
+        localStorage.setItem('ft_token', data.token);
+        localStorage.setItem('ft_user', JSON.stringify(data.user));
+
+        window.location.href = 'index.html';
+      } catch (err) {
+        errorEl.textContent = 'Cannot connect to server. Make sure the backend is running.';
+        errorEl.style.display = 'block';
+        btn.disabled = false;
+        btn.textContent = 'Create Account';
+      }
+    }
+
+    async function pullDataFromServer(token) {
+      try {
+        // Pull transactions
+        const txnRes = await fetch(API + '/api/transactions', {
+          headers: { 'Authorization': 'Bearer ' + token }
+        });
+        if (txnRes.ok) {
+          const txns = await txnRes.json();
+          localStorage.setItem('finance_tracker_transactions', JSON.stringify(txns));
+        }
+
+        // Pull budgets
+        const budgetRes = await fetch(API + '/api/budgets', {
+          headers: { 'Authorization': 'Bearer ' + token }
+        });
+        if (budgetRes.ok) {
+          const budgets = await budgetRes.json();
+          localStorage.setItem('finance_tracker_budgets', JSON.stringify(budgets));
+        }
+      } catch (err) {
+        console.warn('Failed to pull data from server:', err);
+      }
+    }
+  </script>
+</body>
+</html>

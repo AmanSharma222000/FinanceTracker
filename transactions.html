@@ -411,6 +411,7 @@
 
   <script src="js/app.js"></script>
   <script>
+    requireAuth();
     renderNavbar('Transactions');
 
     // Populate entry type dropdown
@@ -1912,6 +1913,7 @@
 
     function saveBudgetsData(budgets) {
       localStorage.setItem(BUDGET_KEY, JSON.stringify(budgets));
+      syncBudgetsToServer();
     }
 
     function openBudgetModal() {

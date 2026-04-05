@@ -32,6 +32,9 @@
   </section>
 
   <script src="js/app.js"></script>
-  <script>renderNavbar('Home');</script>
+  <script>
+    requireAuth();
+    renderNavbar('Home');
+  </script>
 </body>
 </html>
